@@ -50,21 +50,32 @@ function updateViewport() {
   view.camSnap = true;
 }
 function computeCamera() {
-  if (!view.mobile) {
-    view.scale = 1; view.camX = W / 2; view.camY = H / 2; view.camSnap = false;
-    return;
-  }
+  const smooth = v => v * v * (3 - 2 * v); // smoothstep
+  const e = smooth(clamp(state.chatZoom || 0, 0, 1));
+  const ps = isoToScreen(state.player.x, state.player.y);
+  const partner = state.chatPartner;
+  const ms = partner ? isoToScreen(partner.x, partner.y) : ps;
+  const focusX = (ps.x + ms.x) / 2, focusY = (ps.y + ms.y) / 2 - 14;
+
   if (state.location === 'commute') {
     view.scale = clamp(Math.min(view.cw / 600, view.ch / 560), 0.52, 1.35);
     view.camX = W / 2; view.camY = 360; view.camSnap = false;
     return;
   }
-  const targetScale = state.location === 'home'
+  if (!view.mobile) {
+    // Desktop is normally fixed-frame; during a chat we drift toward the pair and punch in.
+    view.scale = 1 + 0.55 * e;
+    view.camX = W / 2 + (focusX - W / 2) * e;
+    view.camY = H / 2 + (focusY - H / 2) * e;
+    view.camSnap = false;
+    return;
+  }
+  const baseScale = state.location === 'home'
     ? clamp(Math.min(view.cw / 500, view.ch / 480), 0.65, 1.25)
     : clamp(Math.min(view.cw / 560, view.ch / 470), 0.72, 1.25);
-  view.scale = targetScale;
-  const ps = isoToScreen(state.player.x, state.player.y);
-  const tx = ps.x, ty = ps.y - 16;
+  const plX = ps.x, plY = ps.y - 16;
+  const tx = plX + (focusX - plX) * e, ty = plY + (focusY - plY) * e;
+  view.scale = baseScale * (1 + 0.38 * e);
   if (view.camSnap) { view.camX = tx; view.camY = ty; view.camSnap = false; }
   else { view.camX += (tx - view.camX) * 0.16; view.camY += (ty - view.camY) * 0.16; }
 }
@@ -74,7 +85,7 @@ function screenToIso(clientX, clientY) {
     : { left: 0, top: 0, width: view.cw, height: view.ch };
   const vx = clientX - rect.left, vy = clientY - rect.top;
   let wx, wy;
-  if (view.mobile) {
+  if (view.mobile || state.chatZoom > 0.001) {
     wx = (vx - view.cw / 2) / view.scale + view.camX;
     wy = (vy - view.ch / 2) / view.scale + view.camY;
   } else {
@@ -248,6 +259,86 @@ const TAXI_EVENTS = [
     }
   }
 ];
+const COPILOT_LINES = [
+  { ghost: 'return legacyRefactor(legacyRefactor(legacy));', accept: 'Tab to accept (Tab is load-bearing)', note: '3 suggestions · 1,024 tokens of confidence' },
+  { ghost: '// TODO: delete this comment before the audit', accept: 'Tab to accept · Esc to reconsider your life', note: 'context: 14 open files, 0 read' },
+  { ghost: 'throw new Error("not my ticket");', accept: 'Tab to accept · \u2318\u23CE to “explain”', note: 'Copilot Chat: “have you tried turning synergy off and on?”' },
+  { ghost: 'await meetings.attendAll({ optional: false });', accept: 'Tab to accept', note: 'suggested while you were in standup #4' },
+  { ghost: '// why is prod on fire? (narrator: it was always on fire)', accept: 'Tab to accept · 3 others accepted this line', note: 'acceptance rate 99.4% · review rate 0.2%' },
+  { ghost: 'if (synergy.achieved()) { yacht.please(); }', accept: 'Tab to accept', note: 'model: copilot-x-large · trained on every retro ever' },
+  { ghost: 'function alignStakeholders() { return "circling back"; }', accept: 'Tab to accept · Esc to keep pretending you wrote this', note: 'generated in 41ms · reviewed by nobody' },
+];
+
+const INBOX_MAILS = [
+  { from: 'Chad Worthington III', subj: 'quick sync??', tag: 'vip', time: '9:02 AM', preview: 'got 5? need you in the pre-alignment pre-sync' },
+  { from: 'SYNTH-E (on behalf of you)', subj: 'Re: Re: Re: per my last email', tag: 'ai', time: '9:07 AM', preview: 'I have taken the liberty of replying to all 47 threads. You are welcome.' },
+  { from: 'HR Bot', subj: 'Mandatory Wellness Check-in #14', tag: 'hr', time: '9:11 AM', preview: 'On a scale of 1 to 10, how synergized do you feel today? Reply STOP to opt out (opting out = opt in)' },
+  { from: 'Calendar Bot', subj: 'Invitation: Sync about the pre-sync', tag: 'ai', time: '9:14 AM', preview: 'Chad has invited you to a meeting to prepare for the meeting that prepares for the meeting.' },
+  { from: 'Brenda (IT)', subj: 'Your password has expired (again)', tag: 'hr', time: '9:19 AM', preview: 'Per policy 88-C your password must now contain one hieroglyph and the blood of a unicorn.' },
+  { from: 'SYNTH-E', subj: 'Noticed you reading this email', tag: 'ai', time: '9:23 AM', preview: 'Engagement detected. Logging “curiosity” as a competency. Congratulations.' },
+  { from: 'Chad Worthington III', subj: 'thoughts???', tag: 'vip', time: '9:31 AM', preview: 'ran the numbers. need the numbers that ran the numbers. circle back by EOD. thanks!' },
+  { from: 'Facilities', subj: 'Fridge 4: biohazard update', tag: 'hr', time: '9:44 AM', preview: 'Day 19 of negotiations. The yogurt has lawyers now. Do not open. Do not engage.' },
+  { from: 'People Team', subj: 'Reminder: Culture Is Everyone’s Job', tag: 'hr', time: '10:02 AM', preview: 'Please completing the culture training. It is only 6 hours. It is not optional. It has a quiz.' },
+  { from: 'SYNTH-E (on behalf of you)', subj: 'Sent: “Happy to help!”', tag: 'ai', time: '10:15 AM', preview: 'I accepted 14 action items on your behalf. You grow every day. Mostly in headcount.' },
+  { from: 'Chad Worthington III', subj: 'RE: RE: RE: quick sync??', tag: 'vip', time: '10:26 AM', preview: 'postponing the quick sync to make time for the deep-dive thinkathon. calendar invite forthcoming.' },
+  { from: 'Nobody', subj: 'You will find attached: nothing', tag: 'ai', time: '10:41 AM', preview: 'Attached is the void where the deck should be. Looking forward to your thoughts.' },
+];
+
+const WORK_SCREENS = [
+  {
+    kind: 'sheet',
+    file: 'Q3_Synergy_Forecast_FINAL_v7.xlsx',
+    formula: '=SUM(B4:B19)/COUNTIF(D:D,"synergy")*VLOOKUP($A$1,ROADMAP!A:F,6,0)',
+    headers: ['KPI','Q1','Q2','Q3','Trend'],
+    rows: [
+      ['Synergy','112','128','???','↗'],
+      ['Alignment','98','101','104','↗'],
+      ['Morale','61','54','??','↘'],
+      ['Grind','120','131','148','↗'],
+    ],
+    status: ['Recalculating 14,000 volatile formulas…','Copilot suggests: add more KPIs','Resolving #REF! (it was always there)'],
+  },
+  {
+    kind: 'deck',
+    file: 'ALL_HANDS_FINAL_FINAL_v12.pptx',
+    title: 'Odyssey 2026: The Voyage',
+    bullets: ['Synergy is <b>up-and-to-the-right</b>', 'We must <b>move fast and not break compliance</b>', 'AI will <b>amplify</b> our amplification'],
+    bars: [34, 52, 41, 78, 92],
+    status: ['Applying brand-mandated gradient…', 'Re-aligning 40 text boxes by 0.5pt', 'Embedding 47 MB of “inspirational” stock photos'],
+  },
+  {
+    kind: 'sheet',
+    file: 'Headcount_Reforecast_NO_DISTRIBUTION.xlsx',
+    formula: '=IF(attrition>0.15,"REORG","ALL GOOD :)")',
+    headers: ['Team','Cur','Hires','Attrition','Flag'],
+    rows: [
+      ['Synergy','42','0','0.22','⚠'],
+      ['Vibes','3','1','0.00','✓'],
+      ['Synergies','18','0','0.31','⚠'],
+      ['Moonshots','7','0','0.27','⚠'],
+    ],
+    status: ['Conditional formatting: red where morale < vibes', 'Hiding rows before the board pre-read', 'Pivot table has achieved sentience'],
+  },
+  {
+    kind: 'deck',
+    file: 'Synergy_Council_Readout_v3.key',
+    title: 'Q4 Readout: Pre-Alignment Sync',
+    bullets: ['Pre-align before aligning stakeholders', 'Circle back to the <b>pre-alignment</b>', 'Action items: schedule <b>pre-alignment retro</b>'],
+    bars: [60, 45, 88, 73, 66],
+    status: ['Ensuring every slide says “leverage”', 'Replacing chart junk with different chart junk', 'Chad is “just dropping in to make it pop”'],
+  },
+  {
+    kind: 'ide',
+    file: 'synergy-engine — Visual Studio Code',
+    status: ['Indexing workspace (14,203 files)…', 'Copilot is thinking…', 'Copilot autocomplete accepted 12 times today', 'Running eslint… 3,481 problems found, 0 fixed'],
+  },
+  {
+    kind: 'inbox',
+    file: 'Inbox (4,096) — OmniCorp Mail',
+    status: ['Marking all as read…', 'Archiving 312 newsletters you never subscribed to', 'Filtering: from:chad → STARRED (mandatory)'],
+  },
+];
+
 const CHITCHAT = [
   '“Did you hear? SYNTH-E wrote a memo about memos. Self-aware. Or self-aware-ish.”',
   '“My fitness tracker says my stress is ‘agile’.”',
@@ -289,6 +380,141 @@ const ENDING_FLAVOR_FIRED = 'Your desk has already been wiped and reassigned to 
 const ENDING_FLAVOR_REPLACED = 'They used your badge photo for the SYNTH-E avatar. HR said it was “more relatable that way.” You were the most productive week of its life.';
 
 /* ---------------- Game state ---------------- */
+const WorkScreen = {
+  el: null, bodyEl: null, fileEl: null, statusEl: null, cellEl: null, progressEl: null,
+  active: false, timer: 0, dur: 0, doc: null, hideAt: 0, statusTick: 0,
+  init() {
+    this.el = document.getElementById('workScreen');
+    if (!this.el) return;
+    this.bodyEl = document.getElementById('wsBody');
+    this.fileEl = document.getElementById('wsFileName');
+    this.statusEl = document.getElementById('wsStatus');
+    this.cellEl = document.getElementById('wsCell');
+    this.progressEl = document.getElementById('wsProgress');
+  },
+  show(doc) {
+    if (!this.el) this.init();
+    if (!this.el) return;
+    this.doc = doc; this.active = true; this.timer = 0;
+    this.dur = 4.5 + Math.random() * 2.5;
+    this.statusTick = 0;
+    this.fileEl.textContent = doc.file;
+    this.progressEl.style.width = '0%';
+    this.cellEl.textContent = doc.kind === 'sheet' ? 'Sheet1!A1' : (doc.kind === 'deck' ? 'Slide 1 / 12' : (doc.kind === 'ide' ? 'main*' : 'Inbox'));
+    if (doc.kind === 'inbox') {
+      // Pick 5 deterministic-ish emails per open, unread-weighted
+      const pool = [...INBOX_MAILS];
+      const picks = [];
+      while (picks.length < 5 && pool.length) {
+        picks.push(pool.splice((Math.random() * pool.length) | 0, 1)[0]);
+      }
+      picks.sort((a, b) => a.time.localeCompare(b.time));
+      const unread = 2 + ((Math.random() * 3) | 0);
+      const rows = picks.map((m, i) => `
+        <div class="ws-mail-row${i < unread ? ' unread' : ''}">
+          <span class="ws-mail-dot"></span>
+          <span class="ws-mail-from">${m.from}</span>
+          <span class="ws-mail-subj"><span class="ws-tag ${m.tag}">${m.tag.toUpperCase()}</span>${m.subj}<br><small>${m.preview}</small></span>
+          <span class="ws-mail-time">${m.time}</span>
+        </div>`).join('');
+      this.bodyEl.innerHTML = `
+        <div class="ws-mail">
+          <div class="ws-mail-head"><span>INBOX — focused</span><span class="ws-unread">${unread} unread</span></div>
+          ${rows}
+        </div>`;
+    } else if (doc.kind === 'ide') {
+      this.copilot = COPILOT_LINES[(Math.random() * COPILOT_LINES.length) | 0];
+      const codeLines = [
+        ['<span class="ws-c-kw">export function</span> <span class="ws-c-fn">deliverSynergy</span>(q3) {'],
+        ['  <span class="ws-c-kw">const</span> kpi = q3.<span class="ws-c-fn">align</span>(stakeholders);','  <span class="ws-c-cm">// TODO: ask SYNTH-E what this means</span>'],
+        ['  <span class="ws-c-kw">if</span> (kpi.<span class="ws-c-fn">isAligned</span>()) {'],
+        ['    <span class="ws-c-fn">shipIt</span>(); <span class="ws-c-cm">// ship it friday</span>'],
+        ['  } <span class="ws-c-kw">else</span> {'],
+        ['    <span class="ws-c-fn">circleBack</span>(stakeholders); <span class="ws-c-cm">// again</span>'],
+        ['  }'],
+        ['  <span class="ws-c-kw">return</span> synergy.<span class="ws-c-fn">amplify</span>(q3);'],
+        ['}'],
+        [''],
+        ['<span class="ws-c-cm">// copilot suggested: return undefined; — accepted (Tab)</span>'],
+      ];
+      this.bodyEl.innerHTML = `
+        <div class="ws-ide">
+          <div class="ws-ide-side">
+            <div class="ws-ide-file active">📄 synergy.service.ts</div>
+            <div class="ws-ide-file">📄 alignment.util.ts</div>
+            <div class="ws-ide-file">📄 synergy.spec.ts</div>
+            <div class="ws-ide-file">📄 README_FINAL(2).md</div>
+            <div class="ws-ide-file">📄 .env.production</div>
+          </div>
+          <div class="ws-ide-main">
+            <pre class="ws-code">${codeLines.flat().map((l, i) => `<div class="ws-line"><span class="ws-ln">${i + 1}</span><span>${l || ' '}</span></div>`).join('')}</pre>
+            <div class="ws-terminal"><span class="ws-prompt">$</span> npm run synergy -- --force
+<span class="ws-term-out">✔ compiled in 0.4s · 0 errors · 3,481 warnings</span>
+<span class="ws-prompt">$</span> <span class="ws-caret">▌</span></div>
+            <div class="ws-copilot">
+              <div class="ws-copilot-head"><span class="ws-spark">✦</span> COPILOT · inline suggestion</div>
+              <div class="ws-copilot-body"><span class="ws-ghost">${this.copilot.ghost}</span></div>
+              <div class="ws-copilot-body"><span class="ws-accept">${this.copilot.accept}</span></div>
+              <div class="ws-copilot-body">${this.copilot.note}</div>
+              <div class="ws-copilot-bar"><div id="wsCopilotBar"></div></div>
+            </div>
+          </div>
+        </div>`;
+    } else if (doc.kind === 'sheet') {
+      const head = doc.headers.map(h => `<div class="ws-cell h">${h}</div>`).join('');
+      const rows = doc.rows.map(r => r.map((c, i) => `<div class="ws-cell${i === r.length - 1 ? (String(c).includes('⚠') ? ' hot' : ' ok') : ''}">${c}</div>`).join('')).join('');
+      this.bodyEl.innerHTML = `
+        <div class="ws-formula"><b>fx</b><span>${doc.formula}</span></div>
+        <div class="ws-grid">${head}${rows}</div>`;
+    } else {
+      const bars = doc.bars.map(h => `<div class="ws-bar" style="height:${h}%"></div>`).join('');
+      this.bodyEl.innerHTML = `
+        <div class="ws-slide">
+          <div class="ws-slide-title">${doc.title}</div>
+          ${doc.bullets.map(b => `<div class="ws-bullet">▸ ${b}</div>`).join('')}
+          <div class="ws-bars">${bars}</div>
+        </div>`;
+    }
+    this.statusEl.textContent = doc.status[0];
+    this.el.classList.remove('closing');
+    this.el.classList.add('show');
+  },
+  update(dt) {
+    if (!this.active) return;
+    this.timer += dt;
+    this.statusTick += dt;
+    const p = clamp((this.timer / this.dur) * 100, 0, 100);
+    this.progressEl.style.width = p.toFixed(1) + '%';
+    const idx = Math.min(this.doc.status.length - 1, Math.floor((this.timer / this.dur) * this.doc.status.length));
+    this.statusEl.textContent = this.doc.status[idx];
+    if (this.doc.kind === 'sheet') {
+      const col = 'ABCDEFGH'[Math.floor(this.timer * 3) % 8];
+      const row = 1 + Math.floor(this.timer * 2.3) % 24;
+      this.cellEl.textContent = `Sheet1!${col}${row}`;
+    } else if (this.doc.kind === 'deck') {
+      this.cellEl.textContent = `Slide ${1 + Math.floor(this.timer * 1.4) % 12} / 12`;
+    } else if (this.doc.kind === 'ide') {
+      const ln = 1 + Math.floor(this.timer * 2.1) % 11;
+      const col = 8 + Math.floor(this.timer * 6.3) % 32;
+      this.cellEl.textContent = `Ln ${ln}, Col ${col}  ⎇ main*  TypeScript`;
+      const bar = document.getElementById('wsCopilotBar');
+      if (bar) bar.style.width = Math.min(100, (this.timer / 1.4) * 100) + '%';
+    } else {
+      const n = 1 + Math.floor(this.timer * 1.7) % 5;
+      this.cellEl.textContent = `Reading ${n} of 5…`;
+    }
+    if (this.timer >= this.dur) this.hide();
+  },
+  hide() {
+    if (!this.active) return;
+    this.active = false;
+    this.el.classList.add('closing');
+    this.el.classList.remove('show');
+    clearTimeout(this.hideAt);
+    this.hideAt = setTimeout(() => this.el.classList.remove('closing'), 260);
+  },
+};
+
 const state = {
   screen: 'title',          // title | playing | review | paused | end
   location: 'office',       // home | office | commute
@@ -324,6 +550,10 @@ const state = {
   particles: [],
   floaters: [],
   nearTarget: null,         // {type, ref}
+  chatFocus: 0,             // seconds remaining in "chat zoom" with a coworker
+  chatPartner: null,        // coworker object being chatted with
+  chatLine: '',             // line shown in the speech bubble during chat
+  chatZoom: 0,              // smoothed 0..1 zoom envelope for chat focus
   printerCooldown: 0,
   coolerCooldown: 0,
   napCooldown: 0,
@@ -438,10 +668,15 @@ function resetRun() {
 }
 function startDay(day, fresh = false) {
   clearKeys();
+  WorkScreen.hide();
   state.day = day; state.dayTime = 0; state.aiSpawnT = 0; state.rtoTimer = 0;
   state.location = 'home';
   state.commute = null;
   state.tapTarget = null;
+  state.chatFocus = 0;
+  state.chatPartner = null;
+  state.chatLine = '';
+  state.chatZoom = 0;
   view.camSnap = true;
   state.quota = 3 + day;               // Day1:4 ... Day5:8
   state.tasksDone = 0;
@@ -524,6 +759,7 @@ function arriveAt(dest) {
 }
 function endOfDay() {
   clearKeys();
+  WorkScreen.hide();
   state.screen = 'review';
   showHUD(false);
   const hitQuota = state.tasksDone >= state.quota;
@@ -552,6 +788,7 @@ function row(k, v) { return `<div class="review-row"><span>${k}</span><b>${v}</b
 
 function endRun(kind) { // 'fired' | 'replaced' | 'win'
   clearKeys();
+  WorkScreen.hide();
   state.screen = 'end'; showHUD(false); hideAllOverlays();
   const t = document.getElementById('endTitle'), s = document.getElementById('endSub'), f = document.getElementById('endFlavor');
   if (kind === 'win') {
@@ -649,7 +886,7 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (k === 'm') { const m = AudioSys.toggleMute(); document.getElementById('btnMute').textContent = m ? '🔇' : '🔊'; }
   if (k === 'p') togglePause();
-  if ((k === 'e' || k === ' ') && state.screen === 'playing') tryInteract();
+  if ((k === 'e' || k === ' ') && state.screen === 'playing' && state.chatFocus <= 0.2) tryInteract();
 });
 window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 window.addEventListener('blur', clearKeys);
@@ -769,7 +1006,7 @@ function updateTouchActionUI() {
 }
 
 function togglePause() {
-  if (state.screen === 'playing') { clearKeys(); state.screen = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); showHUD(false); }
+  if (state.screen === 'playing') { clearKeys(); WorkScreen.hide(); state.screen = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); showHUD(false); }
   else if (state.screen === 'paused') { clearKeys(); state.screen = 'playing'; document.getElementById('pauseScreen').classList.add('hidden'); showHUD(true); }
 }
 
@@ -856,6 +1093,7 @@ function tryInteract() {
     case 'homeTask': {
       const hd = state.homeDesk;
       if (!hd.hasTask) break;
+      WorkScreen.show(WORK_SCREENS[(Math.random() * WORK_SCREENS.length) | 0]);
       if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need espresso!', '#f85149'); AudioSys.sfx('buzz'); break; }
       state.energy = clamp(state.energy - 12, 0, 100);
       hd.workLeft -= 1;
@@ -902,6 +1140,7 @@ function tryInteract() {
       break;
     case 'task': {
       const task = t.ref;
+      WorkScreen.show(WORK_SCREENS[(Math.random() * WORK_SCREENS.length) | 0]);
       if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need coffee!', '#f85149'); AudioSys.sfx('buzz'); break; }
       state.energy = clamp(state.energy - 12, 0, 100);
       task.workLeft -= 1;
@@ -950,8 +1189,12 @@ function tryInteract() {
     case 'chat': {
       const c = t.ref; c.chatCooldown = 25;
       state.security = clamp(state.security + 5, 0, 100);
+      state.chatFocus = 2.6;          // camera zoom punch-in + speech bubble
+      state.chatPartner = c;
+      state.chatLine = CHITCHAT[(Math.random() * CHITCHAT.length) | 0];
+      c.chatFreeze = 2.6;            // freeze them mid-floor for the chat
       floater(p.x, p.y - 0.5, '+5 security', '#3fb950'); AudioSys.sfx('chat');
-      logLine(CHITCHAT[(Math.random()*CHITCHAT.length)|0], 'good');
+      logLine(state.chatLine, 'good');
       break;
     }
   }
@@ -1032,11 +1275,19 @@ function update(dt) {
   } else {
     // --- movement (keyboard + virtual joystick + tap-to-walk) ---
     let mx = 0, my = 0;
-    if (keys['w'] || keys['arrowup']) my -= 1;
-    if (keys['s'] || keys['arrowdown']) my += 1;
-    if (keys['a'] || keys['arrowleft']) mx -= 1;
-    if (keys['d'] || keys['arrowright']) mx += 1;
-    if (touchInput.active) { mx += touchInput.mx; my += touchInput.my; }
+    const chatting = state.chatFocus > 0.4;
+    if (!chatting) {
+      if (keys['w'] || keys['arrowup']) my -= 1;
+      if (keys['s'] || keys['arrowdown']) my += 1;
+      if (keys['a'] || keys['arrowleft']) mx -= 1;
+      if (keys['d'] || keys['arrowright']) mx += 1;
+      if (touchInput.active) { mx += touchInput.mx; my += touchInput.my; }
+    } else if (state.chatFocus > 0.2) {
+      // Tapping movement during a chat dismisses it early (no penalty)
+      if (keys['w'] || keys['arrowup'] || keys['s'] || keys['arrowdown'] || keys['a'] || keys['arrowleft'] || keys['d'] || keys['arrowright'] || touchInput.active) {
+        state.chatFocus = Math.min(state.chatFocus, 0.2);
+      }
+    }
     const inputMag = Math.hypot(mx, my);
     const speed = p.speed * (state.energy < 20 ? 0.62 : 1);
     const g = activeGrid();
@@ -1062,7 +1313,7 @@ function update(dt) {
         p.moving = false;
         if (shouldAct) {
           state.nearTarget = nearestInteractable();
-          if (state.nearTarget && !state.nearTarget.type.endsWith('Wait')) tryInteract();
+          if (state.nearTarget && !state.nearTarget.type.endsWith('Wait') && state.chatFocus <= 0.2) tryInteract();
         }
       } else {
         const step = Math.min(dist, speed * dt);
@@ -1077,7 +1328,7 @@ function update(dt) {
           p.moving = false;
           if (shouldAct) {
             state.nearTarget = nearestInteractable();
-            if (state.nearTarget && !state.nearTarget.type.endsWith('Wait')) tryInteract();
+            if (state.nearTarget && !state.nearTarget.type.endsWith('Wait') && state.chatFocus <= 0.2) tryInteract();
           }
         } else {
           p.moving = true; p.bob += dt * 11;
@@ -1105,6 +1356,7 @@ function update(dt) {
   if (state.location === 'office') {
     for (const c of state.coworkers) {
       c.chatCooldown = Math.max(0, c.chatCooldown - dt);
+      if (c.chatFreeze > 0) { c.chatFreeze -= dt; c.bob = 0; continue; } // paused mid-chat
       c.wanderT -= dt;
       const d = Math.hypot(c.tx - c.x, c.ty - c.y);
       if (d < 0.25 || c.wanderT <= 0) {
@@ -1145,6 +1397,21 @@ function update(dt) {
     const msgs = ['SYNTH-E auto-completed 3 tasks. They were yours.', 'SYNTH-E scheduled a “quick sync” at 4:58 PM. It is a trap.', 'SYNTH-E wrote your performance review. It is… thorough.', 'SYNTH-E CC’d the entire company. On a diary entry.'];
     logLine(msgs[(Math.random()*msgs.length)|0], 'ai');
     state.automation = clamp(state.automation + 2, 0, 100);
+  }
+
+  // --- fake coworker deliverable overlay ---
+  WorkScreen.update(dt);
+
+  // --- chat zoom / freeze bookkeeping ---
+  if (state.chatFocus > 0) {
+    state.chatFocus = Math.max(0, state.chatFocus - dt);
+    if (state.chatFocus === 0) state.chatPartner = null;
+  }
+  // Ease the zoom envelope toward 1 while chatting, toward 0 otherwise
+  const zoomTarget = state.chatFocus > 0 ? 1 : 0;
+  state.chatZoom = clamp(state.chatZoom + (zoomTarget - state.chatZoom) * Math.min(1, dt * 7), 0, 1);
+  if (state.chatPartner && state.chatPartner.chatFreeze > 0 && state.chatFocus <= 0.4) {
+    state.chatPartner.chatFreeze = Math.min(state.chatPartner.chatFreeze, 0.4);
   }
 
   // --- particles & floaters ---
@@ -1204,7 +1471,7 @@ function render() {
 
   // World-space camera transform
   ctx.save();
-  if (view.mobile) {
+  if (view.mobile || state.chatZoom > 0.001) {
     ctx.translate(view.cw / 2, view.ch / 2);
     ctx.scale(view.scale, view.scale);
     ctx.translate(-view.camX, -view.camY);
@@ -1265,6 +1532,42 @@ function render() {
   drawables.sort((a, b) => a.depth - b.depth);
   for (const d of drawables) d.draw();
 
+  // Chat speech bubble (world-anchored, above both participants)
+  if (state.chatFocus > 0.02 && state.chatLine) {
+    // Visible world-space rect (accounts for camera transform)
+    const camActive = view.mobile || state.chatZoom > 0.001;
+    const camScale = camActive ? view.scale : 1;
+    const camX = camActive ? view.camX : W / 2;
+    const camY = camActive ? view.camY : H / 2;
+    const viewLeft = camX - view.cw / (2 * camScale);
+    const viewRight = camX + view.cw / (2 * camScale);
+    const anchor = state.chatPartner
+      ? isoToScreen((state.player.x + state.chatPartner.x) / 2, (state.player.y + state.chatPartner.y) / 2)
+      : isoToScreen(state.player.x, state.player.y);
+    ctx.globalAlpha = clamp(state.chatZoom, 0.15, 1);
+    ctx.font = '600 13px Inter, sans-serif';
+    const maxW = Math.min(340, Math.max(140, (viewRight - viewLeft) * 0.55));
+    const words = state.chatLine.split(' ');
+    const lines = []; let cur = '';
+    for (const w of words) {
+      const t = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(t).width > maxW - 24 && cur) { lines.push(cur); cur = w; } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    const lh = 18, padX = 12, padY = 9;
+    const bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2);
+    const bh = lines.length * lh + padY * 2;
+    const bx = clamp(anchor.x, viewLeft + bw / 2 + 8, viewRight - bw / 2 - 8);
+    const by = anchor.y - 84;
+    ctx.fillStyle = 'rgba(13,17,23,0.92)';
+    ctx.strokeStyle = 'rgba(255,217,125,0.75)'; ctx.lineWidth = 2;
+    roundRect(bx - bw / 2, by - bh, bw, bh, 12); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx - 7, by); ctx.lineTo(bx + 7, by); ctx.lineTo(bx, by + 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd97d'; ctx.textAlign = 'center';
+    lines.forEach((line, i) => ctx.fillText(line, bx, by - bh + padY + lh * i + 12));
+    ctx.globalAlpha = 1;
+  }
+
   // particles (world-screen space)
   for (const pt of state.particles) {
     ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
@@ -1283,6 +1586,15 @@ function render() {
   }
   ctx.globalAlpha = 1;
   ctx.restore(); // end world camera
+
+  // Chat focus dim: darken edges for a quiet two-shot feel
+  if (state.chatZoom > 0.01) {
+    const a = 0.28 * state.chatZoom;
+    const g = ctx.createRadialGradient(view.cw/2, view.ch/2, Math.min(view.cw, view.ch) * 0.22, view.cw/2, view.ch/2, Math.max(view.cw, view.ch) * 0.72);
+    g.addColorStop(0, 'rgba(8,10,14,0)');
+    g.addColorStop(1, `rgba(8,10,14,${a})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, view.cw, view.ch);
+  }
 
   // Viewport-space overlays (SYNTH-E watching eye & low energy vignette)
   if (state.automation > 55 && state.screen === 'playing') drawAIEye();
@@ -1786,6 +2098,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 }
 
 /* ---------------- Boot ---------------- */
+WorkScreen.init();
 updateViewport();
 buildOffice();
 buildHome();

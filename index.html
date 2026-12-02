@@ -99,6 +99,84 @@
 
   #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
 
+  /* ============ Coworker Work Screen (fake spreadsheet / deck) ============ */
+  #workScreen {
+    position:absolute; z-index:6; left:50%; top:8%; transform:translate(-50%, -14px);
+    width:min(460px, calc(100vw - 32px));
+    background:#f5f6f8; color:#1f2430; border-radius:10px; overflow:hidden;
+    border:1px solid rgba(0,0,0,.35); box-shadow:0 22px 60px rgba(0,0,0,.55), 0 4px 12px rgba(0,0,0,.35);
+    font-family:'Inter',system-ui,sans-serif; pointer-events:none;
+    opacity:0; transition:opacity .18s ease, transform .18s ease;
+  }
+  #workScreen.show { opacity:1; transform:translate(-50%, 0); }
+  #workScreen.closing { opacity:0; transform:translate(-50%, -10px); }
+  .ws-titlebar { display:flex; align-items:center; gap:8px; background:#e6e8ee; border-bottom:1px solid #c9ccd6; padding:6px 10px; }
+  .ws-dots { display:flex; gap:5px; }
+  .ws-dots i { width:9px; height:9px; border-radius:50%; display:block; }
+  .ws-dots i:nth-child(1){ background:#ff5f57 } .ws-dots i:nth-child(2){ background:#febc2e } .ws-dots i:nth-child(3){ background:#28c840 }
+  .ws-app { font-size:11px; font-weight:800; letter-spacing:.04em; color:#3c4254; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .ws-sync { font-size:9px; color:#18794e; font-weight:700; letter-spacing:.04em; }
+  .ws-body { padding:10px 12px 12px; background:#ffffff; }
+  .ws-formula { display:flex; align-items:center; gap:8px; border:1px solid #d7dae2; border-radius:4px; background:#fbfcfe; padding:3px 8px; font-size:10px; color:#39404f; margin-bottom:8px; font-family:ui-monospace,Menlo,monospace; }
+  .ws-formula b { color:#1a73e8; font-weight:700; }
+  .ws-grid { display:grid; grid-template-columns:repeat(5, 1fr); gap:2px; font-size:9px; }
+  .ws-cell { border:1px solid #e3e6ec; padding:2px 4px; min-height:15px; color:#39404f; white-space:nowrap; overflow:hidden; }
+  .ws-cell.h { background:#eef1f6; font-weight:700; color:#1f2430; }
+  .ws-cell.hot { background:#fff4d6; }
+  .ws-cell.ok { background:#e6f6ec; color:#18794e; font-weight:700; }
+  .ws-slide { background:#fff; border:1px solid #d7dae2; border-radius:6px; padding:8px 10px; height:118px; }
+  .ws-slide-title { font-size:13px; font-weight:800; color:#1f2430; border-bottom:2px solid #1a73e8; padding-bottom:4px; margin-bottom:6px; }
+  .ws-bullet { font-size:9px; color:#39404f; line-height:1.55; }
+  .ws-bullet b { color:#1a73e8; }
+  .ws-bars { display:flex; gap:6px; align-items:flex-end; height:44px; margin-top:4px; }
+  .ws-bar { flex:1; background:linear-gradient(180deg,#4c8dff,#1a73e8); border-radius:2px 2px 0 0; opacity:.85; }
+  .ws-mail { background:#fff; border:1px solid #d7dae2; border-radius:6px; overflow:hidden; }
+  .ws-mail-head { display:flex; justify-content:space-between; align-items:center; background:#eef1f6; padding:4px 8px; font-size:9px; font-weight:800; color:#3c4254; }
+  .ws-mail-head .ws-unread { background:#d93025; color:#fff; border-radius:8px; padding:0 6px; font-size:9px; }
+  .ws-mail-row { display:grid; grid-template-columns:8px 92px 1fr auto; gap:6px; align-items:baseline; padding:4px 8px; border-bottom:1px solid #eceff4; font-size:9px; }
+  .ws-mail-row:last-child { border-bottom:none; }
+  .ws-mail-row.unread { background:#f5f9ff; font-weight:700; }
+  .ws-mail-dot { width:6px; height:6px; border-radius:50%; background:transparent; align-self:center; }
+  .ws-mail-row.unread .ws-mail-dot { background:#1a73e8; }
+  .ws-mail-from { color:#39404f; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ws-mail-subj { color:#1f2430; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ws-mail-subj small { color:#8a91a0; font-weight:400; }
+  .ws-mail-time { color:#8a91a0; font-size:8px; }
+  .ws-tag { display:inline-block; font-size:7px; font-weight:800; border-radius:3px; padding:0 4px; margin-right:4px; vertical-align:1px; }
+  .ws-tag.vip { background:#fce8e6; color:#c5221f; }
+  .ws-tag.ai { background:#e8f0fe; color:#1a73e8; }
+  .ws-tag.hr { background:#fef7e0; color:#b06000; }
+  .ws-ide { display:flex; height:150px; border:1px solid #d7dae2; border-radius:6px; overflow:hidden; background:#1e1e2e; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .ws-ide-side { width:31%; background:#181825; border-right:1px solid #313244; padding:4px 0; overflow:hidden; }
+  .ws-ide-file { font-size:8px; color:#a6adc8; padding:3px 8px; white-space:nowrap; }
+  .ws-ide-file.active { background:#313244; color:#cdd6f4; border-left:2px solid #89b4fa; }
+  .ws-ide-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .ws-code { margin:0; padding:6px 0; font-size:8px; line-height:1.45; color:#cdd6f4; overflow:hidden; flex:1; }
+  .ws-line { display:flex; gap:6px; padding:0 8px 0 0; white-space:pre; }
+  .ws-ln { color:#585b70; width:16px; text-align:right; user-select:none; }
+  .ws-c-kw { color:#cba6f7; } .ws-c-fn { color:#89b4fa; } .ws-c-cm { color:#6c7086; font-style:italic; }
+  .ws-terminal { background:#11111b; border-top:1px solid #313244; font-size:8px; color:#a6e3a1; padding:4px 8px; line-height:1.5; white-space:pre-wrap; }
+  .ws-copilot { border-top:1px solid #313244; background:#181825; padding:4px 8px 5px; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .ws-copilot-head { display:flex; align-items:center; gap:6px; font-size:8px; color:#89b4fa; font-weight:700; letter-spacing:.03em; margin-bottom:3px; }
+  .ws-copilot-head .ws-spark { display:inline-block; animation: wsSpark 1.2s ease-in-out infinite; }
+  @keyframes wsSpark { 0%,100% { opacity:.55; transform:scale(1); } 50% { opacity:1; transform:scale(1.25); } }
+  .ws-copilot-body { font-size:8px; color:#a6adc8; line-height:1.45; min-height:22px; }
+  .ws-copilot-body .ws-ghost { color:#6c7086; font-style:italic; }
+  .ws-copilot-body .ws-accept { color:#f9e2af; }
+  .ws-copilot-bar { height:2px; background:#313244; border-radius:1px; overflow:hidden; margin-top:4px; }
+  .ws-copilot-bar > div { height:100%; width:0%; background:linear-gradient(90deg,#89b4fa,#cba6f7); transition:width .1s linear; }
+  .ws-prompt { color:#f9e2af; }
+  .ws-term-out { color:#a6e3a1; }
+  .ws-caret { animation: wsBlink 1s steps(1) infinite; }
+  @keyframes wsBlink { 50% { opacity: 0; } }
+  .ws-statusbar { display:flex; justify-content:space-between; align-items:center; font-size:9px; color:#5f6673; background:#f0f2f6; border-top:1px solid #d7dae2; padding:4px 10px; }
+  .ws-progress { height:4px; background:#e3e6ec; overflow:hidden; }
+  .ws-progress > div { height:100%; width:0%; background:linear-gradient(90deg,#1a73e8,#34a853); transition:width .12s linear; }
+  @media (max-width: 900px) {
+    #workScreen { top:auto; bottom:calc(96px + env(safe-area-inset-bottom, 0px)); left:10px; right:10px; transform:translateY(10px); width:auto; }
+    #workScreen.show { transform:translateY(0); }
+  }
+
   /* ============ Mobile Touch Controls ============ */
   #mobileControls { position:absolute; inset:0; pointer-events:none; display:none; z-index:4; }
   body.touch-mode #mobileControls { display:block; }
@@ -203,6 +281,17 @@
 <div id="wrap">
   <canvas id="gameCanvas" width="1152" height="720"></canvas>
   <div id="vignette"></div>
+  <!-- Fake coworker "working" screen (spreadsheet / slide deck) -->
+  <div id="workScreen" aria-hidden="true">
+    <div class="ws-titlebar">
+      <div class="ws-dots"><i></i><i></i><i></i></div>
+      <div class="ws-app" id="wsFileName">Q3_Synergy_Forecast_FINAL_v7.xlsx</div>
+      <div class="ws-sync">✓ SYNCED · LOCAL ONLY</div>
+    </div>
+    <div class="ws-body" id="wsBody"></div>
+    <div class="ws-progress"><div id="wsProgress"></div></div>
+    <div class="ws-statusbar"><span id="wsStatus">Calculating…</span><span id="wsCell">Sheet1!A1</span></div>
+  </div>
 
   <!-- HUD -->
   <div id="hud">
