@@ -1747,6 +1747,44 @@ function updateBestLine() {
 }
 updateBestLine();
 
+/* ---------------- PWA install & offline SW ---------------- */
+let deferredInstallPrompt = null;
+const btnInstall = document.getElementById('btnInstall');
+if (btnInstall) {
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    btnInstall.classList.remove('hidden');
+  });
+  btnInstall.addEventListener('click', async () => {
+    AudioSys.unlock(); AudioSys.sfx('click');
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try {
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice && choice.outcome === 'accepted') btnInstall.classList.add('hidden');
+    } catch (_) {}
+    deferredInstallPrompt = null;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    btnInstall.classList.add('hidden');
+  });
+}
+(function setupIOSInstallHint() {
+  const hint = document.getElementById('iosInstallHint');
+  if (!hint || typeof navigator === 'undefined') return;
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  if (isIOS && !standalone) hint.style.display = 'block';
+})();
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+}
+
 /* ---------------- Boot ---------------- */
 updateViewport();
 buildOffice();

@@ -6,9 +6,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Synergy Survival">
 <meta name="theme-color" content="#0e1116">
 <title>Synergy Survival — Survive the AI Rollout</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>☕</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;800&display=swap');
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -73,6 +77,9 @@
   .btn:hover { transform:translateY(-2px) scale(1.02); box-shadow:0 8px 0 #8a5a00, 0 22px 50px rgba(240,168,50,.45); }
   .btn:active { transform:translateY(3px); box-shadow:0 2px 0 #8a5a00; }
   .btn.secondary { background:linear-gradient(180deg,#2d333b,#21262d); color:#e6edf3; box-shadow:0 6px 0 #0d1117; font-size:14px; padding:12px 30px; }
+  .title-actions { display:flex; gap:12px; flex-wrap:wrap; justify-content:center; align-items:center; margin-top:24px; }
+  .title-actions .btn { margin-top:0; }
+  #iosInstallHint { margin-top:10px; color:#79c0ff; font-size:12px; display:none; }
 
   .howto { margin-top:26px; background:rgba(13,17,23,.75); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:14px 26px; color:#c9d1d9; font-size:13px; line-height:2.05; }
   kbd { background:#21262d; border:1px solid #3d444d; border-bottom-width:3px; border-radius:6px; padding:1px 9px; font-family:'Inter'; font-weight:700; color:#ffd97d; font-size:12px; }
@@ -227,7 +234,11 @@
   <div class="overlay" id="titleScreen">
     <div class="game-logo">SYNERGY<br><span class="accent">SURVIVAL</span></div>
     <div class="tagline">One employee. Zero job security. <em>Infinite synergy.</em></div>
-    <button class="btn" id="btnStart">CLOCK IN ▸</button>
+    <div class="title-actions">
+      <button class="btn" id="btnStart">CLOCK IN ▸</button>
+      <button class="btn secondary hidden" id="btnInstall">📲 INSTALL APP</button>
+    </div>
+    <div id="iosInstallHint">📲 Install on iOS: tap <b>Share</b> → <b>Add to Home Screen</b></div>
     <div class="howto">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows — move around home &amp; the cubicle farm</div>
       <div><kbd>E</kbd> / <kbd>Space</kbd> — do tasks · telecommute · hail SYNTH-Cab Robotaxi</div>

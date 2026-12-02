@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop offset="0%" stop-color="#222b3d"/>
+      <stop offset="100%" stop-color="#0e1116"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd97d"/>
+      <stop offset="100%" stop-color="#f0a832"/>
+    </linearGradient>
+    <linearGradient id="mug" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffb454"/>
+      <stop offset="100%" stop-color="#d27a1a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="none" stroke="#ffd97d" stroke-opacity="0.22" stroke-width="6"/>
+  <!-- SYNTH-E watching eye at top -->
+  <ellipse cx="256" cy="112" rx="84" ry="34" fill="#0d2137" stroke="#58a6ff" stroke-width="6"/>
+  <circle cx="256" cy="112" r="24" fill="#58a6ff"/>
+  <circle cx="256" cy="112" r="9" fill="#dff0ff"/>
+  <!-- Coffee steam -->
+  <path d="M196 206 Q184 182 198 164" fill="none" stroke="#c4b5fd" stroke-width="10" stroke-linecap="round" opacity="0.8"/>
+  <path d="M242 198 Q230 172 246 154" fill="none" stroke="#c4b5fd" stroke-width="10" stroke-linecap="round" opacity="0.9"/>
+  <path d="M288 206 Q276 182 290 164" fill="none" stroke="#c4b5fd" stroke-width="10" stroke-linecap="round" opacity="0.8"/>
+  <!-- Mug handle -->
+  <path d="M332 252 H366 C394 252 406 274 406 304 C406 334 394 356 366 356 H332" fill="none" stroke="url(#gold)" stroke-width="26" stroke-linecap="round"/>
+  <!-- Mug body -->
+  <rect x="132" y="220" width="212" height="176" rx="34" fill="url(#mug)"/>
+  <rect x="148" y="236" width="180" height="32" rx="16" fill="#3a2414"/>
+  <!-- Tie / Synergy chevron on mug -->
+  <polygon points="238,284 222,318 238,366 254,318" fill="#161b22"/>
+  <polygon points="238,284 228,316 238,354 248,316" fill="#ffd97d"/>
+  <!-- Saucer shadow -->
+  <ellipse cx="244" cy="414" rx="124" ry="18" fill="#000" opacity="0.38"/>
+</svg>

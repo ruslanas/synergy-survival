@@ -14,6 +14,14 @@ python3 -m http.server 8777
 
 No build step, no dependencies.
 
+## Install as an App (PWA)
+
+Synergy Survival is an installable offline **Progressive Web App** (`manifest.webmanifest` + `sw.js`):
+
+- **Desktop / Android (Chrome, Edge, Brave)**: Open over HTTPS (e.g. GitHub Pages) or `localhost` and click **📲 INSTALL APP** on the title screen (or the browser's install icon).
+- **iOS (Safari)**: Tap **Share** → **Add to Home Screen**.
+- Works completely offline once loaded once.
+
 ## Play
 
 - **WASD / Arrow keys** — move around home & the cubicle farm
