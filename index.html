@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1116">
+<title>Synergy Survival — Survive the AI Rollout</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>☕</text></svg>">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;600;800&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overflow:hidden; background:#0e1116; font-family:'Inter',sans-serif; overscroll-behavior:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  #wrap { position:relative; width:100vw; height:100vh; height:100dvh; display:flex; align-items:center; justify-content:center; overflow:hidden; touch-action:none; }
+  #gameCanvas { background:#151a22; display:block; max-width:100vw; max-height:100vh; max-height:100dvh; width:auto; height:auto; aspect-ratio:1152/720; box-shadow:0 0 80px rgba(0,0,0,.6); touch-action:none; }
+  body.mobile-viewport #gameCanvas { width:100%; height:100%; max-width:none; max-height:none; aspect-ratio:auto; box-shadow:none; }
+
+  /* ============ HUD ============ */
+  #hud { position:absolute; inset:0; pointer-events:none; display:none; }
+  .hud-top { position:absolute; top:14px; left:50%; transform:translateX(-50%); display:flex; gap:14px; align-items:center;
+    background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.09); border-radius:14px; padding:8px 18px; backdrop-filter:blur(6px); }
+  .hud-cell { display:flex; flex-direction:column; align-items:center; min-width:86px; }
+  .hud-label { font-size:9px; letter-spacing:.18em; color:#8b949e; text-transform:uppercase; font-weight:800; }
+  .hud-value { font-family:'Archivo Black'; font-size:19px; color:#e6edf3; line-height:1.15; }
+  .hud-value small { font-size:11px; color:#8b949e; font-family:'Inter'; }
+  .bar { width:120px; height:10px; border-radius:6px; background:#21262d; overflow:hidden; margin-top:3px; border:1px solid rgba(255,255,255,.07); }
+  .bar > div { height:100%; border-radius:6px; transition:width .18s ease; }
+  #barSecurity > div { background:linear-gradient(90deg,#f85149,#ffb454,#3fb950); }
+  #barEnergy > div { background:linear-gradient(90deg,#8b5cf6,#c4b5fd); }
+  #barAuto > div { background:linear-gradient(90deg,#58a6ff,#ff7b72); }
+
+  #log { position:absolute; left:18px; bottom:18px; width:340px; display:flex; flex-direction:column; gap:5px; }
+  .log-line { background:rgba(13,17,23,.78); border-left:3px solid #d29922; padding:5px 10px; border-radius:6px;
+    font-size:12px; color:#e6edf3; animation:logIn .3s ease; line-height:1.35; }
+  .log-line.bad { border-left-color:#f85149; } .log-line.good { border-left-color:#3fb950; } .log-line.ai { border-left-color:#58a6ff; }
+  @keyframes logIn { from { opacity:0; transform:translateX(-14px);} to { opacity:1; transform:none;} }
+
+  #prompt { position:absolute; bottom:110px; left:50%; transform:translateX(-50%); background:rgba(13,17,23,.88);
+    border:1px solid #d29922; color:#ffd97d; padding:7px 18px; border-radius:10px; font-size:13px; font-weight:600; display:none; white-space:nowrap;
+    pointer-events:auto; cursor:pointer; max-width:calc(100vw - 32px); text-align:center; }
+  #prompt b { background:#d29922; color:#0e1116; border-radius:5px; padding:1px 7px; margin-right:8px; }
+
+  #quotaChip { position:absolute; top:14px; right:18px; background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.09);
+    border-radius:12px; padding:8px 16px; color:#e6edf3; font-size:13px; font-weight:700; text-align:center; }
+  #quotaChip span { color:#ffd97d; font-family:'Archivo Black'; font-size:17px; }
+  #locationChip { position:absolute; top:76px; right:18px; background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.09);
+    border-radius:10px; padding:5px 12px; color:#c9d1d9; font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; text-align:center; }
+  #locationChip.home { border-color:rgba(196,181,253,.4); color:#c4b5fd; }
+  #locationChip.office { border-color:rgba(88,166,255,.4); color:#79c0ff; }
+  #locationChip.commute { border-color:rgba(255,217,125,.5); color:#ffd97d; }
+
+  #topBtns { position:absolute; top:14px; left:18px; display:flex; gap:8px; pointer-events:auto; }
+  .icon-btn { background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.12); color:#e6edf3; border-radius:10px;
+    width:38px; height:38px; font-size:17px; cursor:pointer; }
+  .icon-btn:hover { background:#21262d; }
+
+  /* ============ Overlays ============ */
+  .overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 35%, rgba(20,26,36,.55), rgba(6,8,12,.92)); z-index:10; text-align:center; }
+  .hidden { display:none !important; }
+
+  .game-logo { font-family:'Archivo Black'; font-size:64px; line-height:.98; color:#e6edf3; letter-spacing:-1px;
+    text-shadow:0 6px 0 #b34700, 0 14px 44px rgba(255,140,0,.35); transform:rotate(-1.2deg); }
+  .game-logo .accent { color:#ffb454; }
+  .tagline { margin-top:14px; color:#c9d1d9; font-size:15px; letter-spacing:.04em; }
+  .tagline em { color:#ff7b72; font-style:normal; font-weight:800; }
+
+  .btn { pointer-events:auto; cursor:pointer; font-family:'Archivo Black'; letter-spacing:.06em; border:none; border-radius:12px;
+    padding:16px 44px; font-size:19px; color:#1a1000; background:linear-gradient(180deg,#ffd97d,#f0a832);
+    box-shadow:0 6px 0 #8a5a00, 0 18px 40px rgba(240,168,50,.35); transition:transform .12s, box-shadow .12s; margin-top:26px; }
+  .btn:hover { transform:translateY(-2px) scale(1.02); box-shadow:0 8px 0 #8a5a00, 0 22px 50px rgba(240,168,50,.45); }
+  .btn:active { transform:translateY(3px); box-shadow:0 2px 0 #8a5a00; }
+  .btn.secondary { background:linear-gradient(180deg,#2d333b,#21262d); color:#e6edf3; box-shadow:0 6px 0 #0d1117; font-size:14px; padding:12px 30px; }
+
+  .howto { margin-top:26px; background:rgba(13,17,23,.75); border:1px solid rgba(255,255,255,.08); border-radius:14px; padding:14px 26px; color:#c9d1d9; font-size:13px; line-height:2.05; }
+  kbd { background:#21262d; border:1px solid #3d444d; border-bottom-width:3px; border-radius:6px; padding:1px 9px; font-family:'Inter'; font-weight:700; color:#ffd97d; font-size:12px; }
+  .best-line { margin-top:16px; color:#8b949e; font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
+  .best-line b { color:#ffd97d; }
+
+  .card { background:#161b22; border:1px solid #30363d; border-radius:18px; padding:28px 40px; max-width:560px; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .card h1 { font-family:'Archivo Black'; color:#e6edf3; font-size:30px; margin-bottom:4px; }
+  .card h1.good { color:#3fb950; } .card h1.bad { color:#f85149; } .card h1.warn { color:#ffd97d; }
+  .card .sub { color:#8b949e; font-size:12px; letter-spacing:.14em; text-transform:uppercase; margin-bottom:16px; font-weight:700; }
+  .review-row { display:flex; justify-content:space-between; gap:30px; border-bottom:1px dashed #30363d; padding:7px 2px; color:#c9d1d9; font-size:14px; }
+  .review-row b { color:#e6edf3; }
+  .headline { background:#0d1117; border:1px solid #30363d; border-radius:10px; padding:10px 14px; margin:12px 0 4px;
+    font-family:Georgia,serif; color:#ffd97d; font-size:14px; font-style:italic; }
+  .headline::before { content:'THE DAILY SYNERGIST — '; font-style:normal; font-size:9px; color:#8b949e; letter-spacing:.12em; display:block; margin-bottom:3px; }
+  .flavor { color:#8b949e; font-size:12.5px; margin-top:12px; font-style:italic; line-height:1.5; }
+
+  #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
+
+  /* ============ Mobile Touch Controls ============ */
+  #mobileControls { position:absolute; inset:0; pointer-events:none; display:none; z-index:4; }
+  body.touch-mode #mobileControls { display:block; }
+  #touchStick {
+    position:absolute; left:calc(22px + env(safe-area-inset-left, 0px)); bottom:calc(24px + env(safe-area-inset-bottom, 0px));
+    width:128px; height:128px; border-radius:50%;
+    background:rgba(13,17,23,.52); border:2px solid rgba(255,255,255,.18);
+    backdrop-filter:blur(4px); pointer-events:auto; touch-action:none;
+    display:flex; align-items:center; justify-content:center;
+  }
+  #touchStick::before {
+    content:''; position:absolute; width:46px; height:46px; border-radius:50%;
+    border:1px dashed rgba(255,255,255,.16); pointer-events:none;
+  }
+  #touchKnob {
+    width:52px; height:52px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #ffd97d, #d29922);
+    border:2px solid rgba(255,255,255,.4); box-shadow:0 4px 16px rgba(0,0,0,.5);
+    transform:translate(0px, 0px); transition:transform .04s linear; pointer-events:none;
+  }
+  #touchAction {
+    position:absolute; right:calc(22px + env(safe-area-inset-right, 0px)); bottom:calc(28px + env(safe-area-inset-bottom, 0px));
+    width:92px; height:92px; border-radius:50%;
+    background:rgba(22,27,34,.75); border:2px solid rgba(255,255,255,.18);
+    color:#8b949e; font-family:'Archivo Black'; font-size:13px; letter-spacing:.05em;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    pointer-events:auto; touch-action:none; cursor:pointer; backdrop-filter:blur(4px);
+    box-shadow:0 8px 24px rgba(0,0,0,.45); transition:transform .08s, background .15s, border-color .15s, color .15s;
+  }
+  #touchAction .act-icon { font-size:24px; line-height:1; }
+  #touchAction .act-label { font-size:10px; letter-spacing:.08em; }
+  #touchAction.ready {
+    background:linear-gradient(180deg,#ffd97d,#f0a832); color:#1a1000;
+    border-color:#fff3c4; box-shadow:0 6px 0 #8a5a00, 0 12px 30px rgba(240,168,50,.45);
+  }
+  #touchAction:active { transform:scale(0.93); }
+  #touchHint { display:none; color:#79c0ff; margin-top:4px; }
+  body.touch-mode #touchHint { display:block; }
+
+  /* ============ Responsive Mobile Layout ============ */
+  @media (pointer: coarse) {
+    #mobileControls { display:block; }
+    #touchHint { display:block; }
+  }
+  @media (max-width: 900px) {
+    .hud-top {
+      top:calc(8px + env(safe-area-inset-top, 0px)); left:8px; right:8px; transform:none;
+      flex-wrap:wrap; justify-content:space-between; gap:6px 10px; padding:7px 10px; border-radius:12px;
+    }
+    .hud-cell { min-width:0; flex:1 1 auto; }
+    .hud-label { font-size:8px; letter-spacing:.12em; }
+    .hud-value { font-size:14px; }
+    .bar { width:78px; height:8px; }
+    #topBtns { top:calc(74px + env(safe-area-inset-top, 0px)); left:10px; gap:6px; }
+    .icon-btn { width:34px; height:34px; font-size:15px; border-radius:9px; }
+    #quotaChip {
+      top:calc(74px + env(safe-area-inset-top, 0px)); right:10px;
+      padding:5px 10px; font-size:10px; border-radius:9px;
+    }
+    #quotaChip span { font-size:14px; }
+    #locationChip {
+      top:calc(124px + env(safe-area-inset-top, 0px)); right:10px;
+      padding:4px 9px; font-size:10px; border-radius:8px;
+    }
+    #log {
+      left:10px; right:10px; width:auto; bottom:auto;
+      top:calc(160px + env(safe-area-inset-top, 0px)); max-width:300px; gap:4px;
+    }
+    .log-line { font-size:11px; padding:4px 8px; }
+    #prompt {
+      bottom:calc(140px + env(safe-area-inset-bottom, 0px));
+      font-size:12px; padding:7px 12px; white-space:normal; line-height:1.3;
+    }
+    .overlay { padding:16px; overflow-y:auto; }
+    .game-logo { font-size:44px; }
+    .tagline { font-size:13px; margin-top:10px; }
+    .btn { padding:13px 30px; font-size:16px; margin-top:18px; }
+    .howto { margin-top:18px; padding:12px 16px; font-size:12px; line-height:1.8; max-width:100%; }
+    .card { padding:20px 22px; width:min(94vw, 480px); max-height:calc(100dvh - 32px); overflow-y:auto; }
+    .card h1 { font-size:23px; }
+    .review-row { font-size:13px; gap:14px; }
+    .headline { font-size:12.5px; }
+  }
+  @media (max-height: 500px) {
+    .hud-top { padding:4px 10px; gap:6px; top:6px; }
+    .bar { width:72px; height:7px; }
+    #topBtns { top:54px; }
+    #quotaChip { top:54px; padding:4px 9px; }
+    #locationChip { top:98px; }
+    #log { top:54px; left:92px; max-width:260px; }
+    #touchStick { width:106px; height:106px; left:calc(16px + env(safe-area-inset-left, 0px)); bottom:14px; }
+    #touchKnob { width:44px; height:44px; }
+    #touchAction { width:80px; height:80px; right:calc(16px + env(safe-area-inset-right, 0px)); bottom:18px; }
+    #prompt { bottom:16px; max-width:calc(100vw - 240px); }
+    .game-logo { font-size:34px; }
+    .howto { margin-top:10px; padding:8px 14px; line-height:1.55; }
+    .btn { margin-top:12px; padding:10px 26px; font-size:15px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="gameCanvas" width="1152" height="720"></canvas>
+  <div id="vignette"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="hud-cell"><div class="hud-label">Day</div><div class="hud-value" id="hudDay">1<small>/5</small></div></div>
+      <div class="hud-cell"><div class="hud-label">Clock</div><div class="hud-value" id="hudClock">9:00</div></div>
+      <div class="hud-cell"><div class="hud-label">Job Security</div><div class="bar" id="barSecurity"><div style="width:60%"></div></div></div>
+      <div class="hud-cell"><div class="hud-label">Coffee (Energy)</div><div class="bar" id="barEnergy"><div style="width:100%"></div></div></div>
+      <div class="hud-cell"><div class="hud-label">AI Automation</div><div class="bar" id="barAuto"><div style="width:0%"></div></div></div>
+    </div>
+    <div id="quotaChip">TASKS<br><span id="hudTasks">0 / 4</span></div>
+    <div id="locationChip" class="home">🏠 HOME (WFH)</div>
+    <div id="log"></div>
+    <div id="prompt"><b id="promptKey">E</b><span id="promptText">Interact</span></div>
+    <div id="topBtns">
+      <button class="icon-btn" id="btnMute" title="Mute (M)">🔊</button>
+      <button class="icon-btn" id="btnPause" title="Pause (P)">⏸️</button>
+    </div>
+    <div id="mobileControls">
+      <div id="touchStick" aria-label="Move joystick"><div id="touchKnob"></div></div>
+      <button id="touchAction" type="button" aria-label="Interact">
+        <span class="act-icon" id="touchActIcon">⚡</span>
+        <span class="act-label" id="touchActLabel">ACT</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- TITLE -->
+  <div class="overlay" id="titleScreen">
+    <div class="game-logo">SYNERGY<br><span class="accent">SURVIVAL</span></div>
+    <div class="tagline">One employee. Zero job security. <em>Infinite synergy.</em></div>
+    <button class="btn" id="btnStart">CLOCK IN ▸</button>
+    <div class="howto">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows — move around home &amp; the cubicle farm</div>
+      <div><kbd>E</kbd> / <kbd>Space</kbd> — do tasks · telecommute · hail SYNTH-Cab Robotaxi</div>
+      <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute</div>
+      <div id="touchHint">📱 Touch: use the thumbstick or tap the floor to move · tap the action button to interact</div>
+      <div style="color:#ffd97d;margin-top:6px">⚠️ Work from home or take the Robotaxi to the office — SYNTH-E is watching both.</div>
+    </div>
+    <div class="best-line" id="bestLine">BEST: —</div>
+  </div>
+
+  <!-- DAY REVIEW -->
+  <div class="overlay hidden" id="reviewScreen">
+    <div class="card">
+      <h1 class="warn" id="reviewTitle">END OF DAY 1</h1>
+      <div class="sub">Performance Check-In · Chad Worthington III, VP of Vibes</div>
+      <div id="reviewRows"></div>
+      <div class="headline" id="reviewHeadline">Local man still employed, sources confirm.</div>
+      <div class="flavor" id="reviewFlavor"></div>
+      <button class="btn" id="btnNextDay">START DAY 2 ▸</button>
+    </div>
+  </div>
+
+  <!-- END SCREENS -->
+  <div class="overlay hidden" id="endScreen">
+    <div class="card">
+      <h1 id="endTitle">YOU HAVE BEEN<br>OPTIMIZED.</h1>
+      <div class="sub" id="endSub">Termination Notice · Form AI-404</div>
+      <div id="endRows"></div>
+      <div class="flavor" id="endFlavor"></div>
+      <button class="btn" id="btnRetry">BEG FOR JOB BACK ▸</button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div class="overlay hidden" id="pauseScreen">
+    <div class="card">
+      <h1 class="warn">PAUSED</h1>
+      <div class="sub">Unpaid, obviously</div>
+      <div class="flavor">Chad walked by, saw you frozen, and nodded approvingly. "He's really locked in," he whispered.</div>
+      <button class="btn" id="btnResume">RESUME GRIND ▸</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/game.js"></script>
+</body>
+</html>

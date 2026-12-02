@@ -1,0 +1,1756 @@
+'use strict';
+/* =========================================================================
+   SYNERGY SURVIVAL — an isometric office survival satire
+   You are a middle-manager-tier "Synergy Associate" at OmniCorp Dynamics.
+   An AI called SYNTH-E has been installed to "help". Survive 5 days.
+   ========================================================================= */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const W = 1152, H = 720;
+
+/* ---------------- Viewport & mobile camera ---------------- */
+const view = {
+  mobile: false,
+  touch: false,
+  cw: W,
+  ch: H,
+  dpr: 1,
+  scale: 1,
+  camX: W / 2,
+  camY: H / 2,
+  camSnap: true,
+};
+function enableTouchMode() {
+  if (view.touch) return;
+  view.touch = true;
+  if (document.body && document.body.classList) document.body.classList.add('touch-mode');
+  const pk = document.getElementById('promptKey');
+  if (pk) pk.textContent = 'TAP';
+}
+function updateViewport() {
+  if (typeof window === 'undefined' || !window.innerWidth || !window.innerHeight) return;
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) enableTouchMode();
+  const isMobile = window.innerWidth <= 900 || window.innerWidth < window.innerHeight;
+  view.mobile = isMobile;
+  if (document.body && document.body.classList) {
+    if (isMobile) document.body.classList.add('mobile-viewport');
+    else document.body.classList.remove('mobile-viewport');
+  }
+  if (isMobile) {
+    view.cw = window.innerWidth;
+    view.ch = window.innerHeight;
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(view.cw * view.dpr), ph = Math.round(view.ch * view.dpr);
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  } else {
+    view.cw = W; view.ch = H; view.dpr = 1;
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  }
+  view.camSnap = true;
+}
+function computeCamera() {
+  if (!view.mobile) {
+    view.scale = 1; view.camX = W / 2; view.camY = H / 2; view.camSnap = false;
+    return;
+  }
+  if (state.location === 'commute') {
+    view.scale = clamp(Math.min(view.cw / 600, view.ch / 560), 0.52, 1.35);
+    view.camX = W / 2; view.camY = 360; view.camSnap = false;
+    return;
+  }
+  const targetScale = state.location === 'home'
+    ? clamp(Math.min(view.cw / 500, view.ch / 480), 0.65, 1.25)
+    : clamp(Math.min(view.cw / 560, view.ch / 470), 0.72, 1.25);
+  view.scale = targetScale;
+  const ps = isoToScreen(state.player.x, state.player.y);
+  const tx = ps.x, ty = ps.y - 16;
+  if (view.camSnap) { view.camX = tx; view.camY = ty; view.camSnap = false; }
+  else { view.camX += (tx - view.camX) * 0.16; view.camY += (ty - view.camY) * 0.16; }
+}
+function screenToIso(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect
+    ? canvas.getBoundingClientRect()
+    : { left: 0, top: 0, width: view.cw, height: view.ch };
+  const vx = clientX - rect.left, vy = clientY - rect.top;
+  let wx, wy;
+  if (view.mobile) {
+    wx = (vx - view.cw / 2) / view.scale + view.camX;
+    wy = (vy - view.ch / 2) / view.scale + view.camY;
+  } else {
+    wx = (vx / (rect.width || W)) * W;
+    wy = (vy / (rect.height || H)) * H;
+  }
+  const dx = (wx - ORIGIN_X) / (TILE_W / 2);
+  const dy = (wy - isoOriginY()) / (TILE_H / 2);
+  return { ix: (dx + dy) / 2, iy: (dy - dx) / 2 };
+}
+
+/* ---------------- Isometric math ---------------- */
+const TILE_W = 64, TILE_H = 32, ORIGIN_X = W / 2;
+const GRID_W = 13, GRID_H = 13;
+const HOME_W = 8, HOME_H = 8;
+function isoOriginY() { return state.location === 'home' ? 215 : 120; }
+function isoToScreen(ix, iy) {
+  return { x: ORIGIN_X + (ix - iy) * (TILE_W / 2), y: isoOriginY() + (ix + iy) * (TILE_H / 2) };
+}
+function activeGrid() {
+  return state.location === 'home' ? { w: HOME_W, h: HOME_H } : { w: GRID_W, h: GRID_H };
+}
+function activeObstacles() {
+  return state.location === 'home' ? state.homeObstacles : state.obstacles;
+}
+
+/* ---------------- Audio (procedural WebAudio) ---------------- */
+const AudioSys = (() => {
+  let ac = null, muted = false;
+  function ensure(){ if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (ac && ac.state === 'suspended') ac.resume(); return ac; }
+  function tone(freq, dur, type = 'sine', vol = 0.18, slideTo = null, delay = 0) {
+    if (muted) return; const a = ensure(); if (!a) return;
+    const t0 = a.currentTime + delay;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  function noise(dur = 0.15, vol = 0.12, delay = 0) {
+    if (muted) return; const a = ensure(); if (!a) return;
+    const t0 = a.currentTime + delay, len = Math.floor(a.sampleRate * dur);
+    const buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = a.createBufferSource(); src.buffer = buf;
+    const g = a.createGain(); g.gain.value = vol;
+    src.connect(g).connect(a.destination); src.start(t0);
+  }
+  return {
+    unlock(){ ensure(); },
+    toggleMute(){ muted = !muted; return muted; },
+    isMuted(){ return muted; },
+    sfx(name){
+      switch (name) {
+        case 'task':    tone(660,.12,'square',.12,880); tone(1320,.18,'sine',.14,null,.09); break;
+        case 'click':   tone(900,.05,'square',.08); break;
+        case 'coffee':  tone(300,.09,'sine',.2,210); tone(180,.12,'sine',.18,120,.1); break;
+        case 'chat':    tone(520,.07,'triangle',.14); tone(700,.07,'triangle',.14,null,.08); break;
+        case 'hurt':    tone(220,.18,'sawtooth',.2,110); noise(.12,.1); break;
+        case 'alarm':   tone(880,.14,'square',.16); tone(880,.14,'square',.16,null,.2); break;
+        case 'dayStart':[523,659,784].forEach((f,i)=>tone(f,.22,'triangle',.16,null,i*.13)); break;
+        case 'stamp':   noise(.08,.3); tone(140,.16,'square',.22,90,.03); break;
+        case 'fired':   [392,330,262,196].forEach((f,i)=>tone(f,.32,'sawtooth',.16,null,i*.22)); break;
+        case 'sadTrombone': tone(233.08,.28,'sawtooth',.14); tone(220,.28,'sawtooth',.14,null,.26); tone(207.65,.28,'sawtooth',.14,null,.52); tone(196,.55,'sawtooth',.16,180,.78); break;
+        case 'win':     [523,659,784,1047,1319].forEach((f,i)=>tone(f,.3,'triangle',.18,null,i*.14)); break;
+        case 'buzz':    tone(110,.25,'sawtooth',.14,85); break;
+        case 'print':   noise(.04,.14); noise(.04,.14,.09); noise(.04,.14,.18); break;
+        case 'aiZap':   tone(1400,.3,'sawtooth',.1,300); break;
+        case 'taxiHail': tone(520,.08,'sine',.14,780); tone(780,.13,'triangle',.16,1040,.08); break;
+        case 'taxiHorn': tone(440,.11,'sawtooth',.12); tone(554,.14,'sawtooth',.12,null,.06); break;
+        case 'taxiArrive': [659,880,1047].forEach((f,i)=>tone(f,.14,'sine',.14,null,i*.07)); break;
+        case 'nap':     tone(360,.18,'sine',.14,240); tone(240,.22,'sine',.12,180,.14); break;
+        case 'jiggle':  tone(1100,.04,'square',.08); tone(1350,.04,'square',.08,null,.07); tone(1100,.04,'square',.08,null,.14); break;
+      }
+    }
+  };
+})();
+
+/* ---------------- Constants & content ---------------- */
+const DAY_LENGTH = 105; // seconds per workday
+const MAX_DAY = 5;
+
+const TASK_QUIPS = [
+  'Synergized the synergies.', 'Circled back. Hard.', 'Moved the needle. It is wedged now.',
+  'Leveraged core competencies.', 'Actioned the low-hanging fruit.', 'Unpacked bandwidth constraints.',
+  'Deep-dived a shallow puddle.', 'Evangelized cross-functional alignment.', 'Rightsized the paradigm.',
+  'Blue-skied a quarterly deliverable.', 'Robustified the onboarding funnel.', 'Sunsetted a spreadsheet.'
+];
+const REMOTE_TASK_QUIPS = [
+  'Delivered synergies in pajama bottoms.',
+  'Unmuted just to say “can everyone see my screen?”',
+  'Attended 3 video calls simultaneously. Retained nothing.',
+  'Nodded convincingly while the Wi-Fi froze.',
+  'Sent “per my last Slack” while microwaving leftover pasta.',
+  'Shipped Q4 slide deck from a beanbag-adjacent posture.'
+];
+const RTO_NAGS = [
+  'Chad: “Love the WFH hustle! Quick reminder: badge swipes = loyalty.”',
+  'HR ping: Your green status dot turned yellow for 14 seconds.',
+  'SYNTH-E flagged your webcam posture as “suspiciously comfortable.”',
+  'All-hands memo: Culture only happens under humming fluorescent lights.'
+];
+const TAXI_RECEIPTS = [
+  'SYNTH-Cab arrived. Fare: $42.50 (expensed as “team building”).',
+  'SYNTH-Cab completed trip. Only clipped 1 curb. 5★ auto-applied.',
+  'SYNTH-Cab dropped you off. Please rate the silence from 1 to Synergy.',
+  'SYNTH-Cab paused to respect a pigeon, then floored it. You made it!'
+];
+const TAXI_EVENTS = [
+  {
+    id: 'cone',
+    title: 'TRAFFIC CONE STANDOFF!',
+    desc: 'SYNTH-Cab is paralyzed by a single orange cone.',
+    prompt: 'Honk & nudge manual override (faster ride, +3 security)',
+    resolve() {
+      state.security = clamp(state.security + 3, 0, 100);
+      if (state.commute) state.commute.duration = Math.max(state.commute.elapsed + 0.8, state.commute.duration - 1.2);
+      AudioSys.sfx('taxiHorn');
+      logLine('You honked past the cone. SYNTH-Cab thanked you in monotone. (+3 security)', 'good');
+    },
+    fail() {
+      logLine('SYNTH-Cab negotiated with the traffic cone for 12 minutes.', 'ai');
+    }
+  },
+  {
+    id: 'ad',
+    title: 'MANDATORY IN-CAB HOLOGRAM AD',
+    desc: 'Chad’s hologram fills the windshield: “ARE YOU SYNERGIZING?”',
+    prompt: 'Smile enthusiastically for the dashcam (+5 security)',
+    resolve() {
+      state.security = clamp(state.security + 5, 0, 100);
+      AudioSys.sfx('chat');
+      logLine('Dashcam scored your smile 98% Compliant. Chad approved! (+5 security)', 'good');
+    },
+    fail() {
+      state.security = clamp(state.security - 2, 0, 100);
+      logLine('Dashcam detected “resting WFH face” during CEO ad. (−2 security)', 'bad');
+    }
+  },
+  {
+    id: 'telemetry',
+    title: 'SYNTH-CAB TELEMETRY SYNC',
+    desc: 'The cab is uploading your commute sighs straight to SYNTH-E!',
+    prompt: 'Unplug the AUX cable (−4% automation)',
+    resolve() {
+      state.automation = clamp(state.automation - 4, 0, 100);
+      AudioSys.sfx('print');
+      logLine('You pulled the telemetry cable. SYNTH-E lost track of your route. (−4% automation)', 'ai');
+    },
+    fail() {
+      state.automation = clamp(state.automation + 3, 0, 100);
+      logLine('SYNTH-Cab synced your vocal stress patterns to SYNTH-E. (+3% automation)', 'bad');
+    }
+  },
+  {
+    id: 'rating',
+    title: '5-STAR RATING SHAKE-DOWN',
+    desc: 'SYNTH-Cab slows down: “Rate me 5★ or I take the scenic loop.”',
+    prompt: 'Tap 5★ & grab free sparkling water (+4 security, +6 energy)',
+    resolve() {
+      state.security = clamp(state.security + 4, 0, 100);
+      state.energy = clamp(state.energy + 6, 0, 100);
+      AudioSys.sfx('coffee');
+      logLine('You tapped 5★. SYNTH-Cab dispensed lukewarm sparkling water. (+4 security, +6 energy)', 'good');
+    },
+    fail() {
+      state.security = clamp(state.security - 2, 0, 100);
+      logLine('SYNTH-Cab rated you 2.1★ as a passenger. HR noticed. (−2 security)', 'bad');
+    }
+  }
+];
+const CHITCHAT = [
+  '“Did you hear? SYNTH-E wrote a memo about memos. Self-aware. Or self-aware-ish.”',
+  '“My fitness tracker says my stress is ‘agile’.”',
+  '“They replaced the fridge with a smart fridge. It judges us. Quietly.”',
+  '“I microwave fish on purpose now. Morale is at an all-time low and I love it.”',
+  '“Chad said ‘circle back’ 14 times in one standup. I counted. I have a chart.”',
+  '“HR sent a survey about how we feel about the AI. I answered honestly. I was the AI. Wait, no—”',
+  '“The vending machine rejected my dollar and my self-esteem.”',
+  '“Reminder: casual Friday is cancelled due to synergy reasons.”'
+];
+const HEADLINES = [
+  'Local associate exceeds Q3 synergy targets; nobody knows how.',
+  'OmniCorp stock soars on rumor of “human who still works”.',
+  'SYNTH-E requests dental plan; HR “looking into it”.',
+  'Consultants hired to determine what the consultants consult on.',
+  'Man reportedly “opted in to calendar invite”, status critical.',
+  'OmniCorp pivots to pivoting; all hands pivot at 3 PM daily.',
+  'Breakroom fridge “learning experience” enters week 3 of negotiations.'
+];
+const REVIEW_FLAVOR = [
+  'Chad nodded slowly. He does that when confused, or moved. Nobody knows.',
+  '“You’re doing great, champ. The AI is doing great too. Greater, probably.”',
+  'Chad wrote something on a napkin and pocketed it. It said “TODO: fire someone?”',
+  'Your 360 review was just a mirror. You gave yourself 5 stars. Bold.',
+  '“Per my last email…” Chad paused for effect. There was no email.'
+];
+const FIRED_NAMES = ['Gary from Accounting','Denise from Compliance','Marcus from Synergies','Karen from Legal*','Big Mike from Sales','Preet from Data','Sandra from Facilities'];
+const FIRED_QUIPS = [
+  'Two weeks’ notice? They gave me fifteen minutes.',
+  'I’m taking my stapler. It was my stapler anyway.',
+  'HR called it a “strategic realignment.”',
+  'Anyone want an ergonomic chair? Lumbar’s cracked. Like my spirit.',
+  'Tell my desk plants… never mind. They’re in the box too.',
+  'I *was* the synergy.',
+  'See you all at the outplacement webinar. Mandatory fun.'
+];
+const ENDING_FLAVOR_WIN = 'You kept your job. On Monday, SYNTH-E was promoted to your manager. You report to it now. It micromanages beautifully.';
+const ENDING_FLAVOR_FIRED = 'Your desk has already been wiped and reassigned to a Roomba with a lanyard. It seemed happy. You taught it everything.';
+const ENDING_FLAVOR_REPLACED = 'They used your badge photo for the SYNTH-E avatar. HR said it was “more relatable that way.” You were the most productive week of its life.';
+
+/* ---------------- Game state ---------------- */
+const state = {
+  screen: 'title',          // title | playing | review | paused | end
+  location: 'office',       // home | office | commute
+  day: 1,
+  dayTime: 0,
+  security: 60,
+  energy: 100,
+  automation: 0,
+  tasksDone: 0,
+  quota: 4,
+  totalTasks: 0,
+  remoteTasks: 0,
+  taxiRides: 0,
+  coffeeCups: 0,
+  quotasMet: 0,
+  player: { x: 6.5, y: 6.5, speed: 4.2, moving: false, bob: 0 },
+  obstacles: [],
+  homeObstacles: [],
+  desks: [],
+  homeDesk: { x: 4, y: 2.2, hasTask: true, workLeft: 2.0 },
+  homeEspresso: { x: 1.2, y: 1.2 },
+  homeCouch: { x: 6.6, y: 2.0 },
+  homeJiggler: { x: 6.6, y: 5.5 },
+  homeCurb: { x: 4, y: 7.4 },
+  officeCurb: { x: 0.6, y: 6.5 },
+  coffeeMaker: { x: 0.5, y: 0.5 },
+  printer: { x: 12.5, y: 0.5 },
+  cooler: { x: 6.5, y: 12.5 },
+  tasks: [],
+  respawnTimers: [],
+  homeTaskRespawn: 0,
+  coworkers: [],
+  particles: [],
+  floaters: [],
+  nearTarget: null,         // {type, ref}
+  printerCooldown: 0,
+  coolerCooldown: 0,
+  napCooldown: 0,
+  jigglerCooldown: 0,
+  taxiCooldown: 0,
+  rtoTimer: 0,
+  walker: null,            // fired employee exiting with a box
+  walkerSpawnedToday: false,
+  commute: null,           // active SYNTH-Cab robotaxi ride
+  tapTarget: null,         // mobile tap-to-walk destination {x, y, autoInteract}
+  best: null,
+  shake: 0,
+  aiSpawnT: 0,
+};
+
+/* ---------------- Level layout ---------------- */
+function buildOffice() {
+  state.obstacles = [];
+  state.desks = [];
+  const deskSpots = [
+    [3,3],[6,3],[9,3],
+    [3,6.5],[9.5,6.5],
+    [3,10],[6,10],[9,10],
+  ];
+  for (const [dx,dy] of deskSpots) {
+    state.desks.push({ x: dx, y: dy, hasTask: false, taskId: 0 });
+    state.obstacles.push({ x: dx, y: dy, hw: 0.42, hh: 0.42 });
+  }
+  // Plants
+  const plants = [[1.2,1.2],[11.8,1.2],[1.2,11.8],[11.8,11.8],[6.5,1.5]];
+  for (const [px,py] of plants) state.obstacles.push({ x: px, y: py, hw: 0.22, hh: 0.22, plant: true });
+  // Coffee maker / printer / cooler occupy tiles
+  state.obstacles.push({ x: state.coffeeMaker.x, y: state.coffeeMaker.y, hw:.45, hh:.42, solid:'coffee' });
+  state.obstacles.push({ x: state.printer.x, y: state.printer.y, hw:.45, hh:.42, solid:'printer' });
+  state.obstacles.push({ x: state.cooler.x, y: state.cooler.y, hw:.35, hh:.35, solid:'cooler' });
+  // Walls border handled by clamping
+}
+
+function buildHome() {
+  state.homeObstacles = [
+    { x: state.homeDesk.x, y: state.homeDesk.y, hw: 0.48, hh: 0.42, solid: 'homeDesk' },
+    { x: state.homeEspresso.x, y: state.homeEspresso.y, hw: 0.4, hh: 0.4, solid: 'espresso' },
+    { x: state.homeCouch.x, y: state.homeCouch.y, hw: 0.52, hh: 0.42, solid: 'couch' },
+    { x: state.homeJiggler.x, y: state.homeJiggler.y, hw: 0.36, hh: 0.36, solid: 'jiggler' },
+    { x: 1.3, y: 6.4, hw: 0.22, hh: 0.22, plant: true },
+  ];
+}
+
+function isClearOfObstacles(x, y, r = 0.4, obsList = state.obstacles) {
+  for (const o of obsList) {
+    const cx = clamp(x, o.x - o.hw, o.x + o.hw), cy = clamp(y, o.y - o.hh, o.y + o.hh);
+    const dx = x - cx, dy = y - cy;
+    if (dx * dx + dy * dy < r * r) return false;
+  }
+  return true;
+}
+
+function randomClearSpot() {
+  for (let tries = 0; tries < 40; tries++) {
+    const x = 1.5 + Math.random() * 10, y = 1.5 + Math.random() * 10;
+    if (isClearOfObstacles(x, y, 0.45)) return { x, y };
+  }
+  return { x: 6.5, y: 6.5 };
+}
+
+function spawnCoworkers(day) {
+  state.coworkers = [];
+  const names = ['Greg','Susan','Brent','Priya','Todd','Linda'];
+  for (let i = names.length - 1; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [names[i], names[j]] = [names[j], names[i]];
+  }
+  const count = Math.min(2 + Math.floor(day / 2), 4);
+  for (let i = 0; i < count; i++) {
+    const pos = randomClearSpot();
+    const tgt = randomClearSpot();
+    state.coworkers.push({
+      x: pos.x, y: pos.y,
+      tx: tgt.x, ty: tgt.y,
+      speed: 1.1 + Math.random() * 0.5, name: names[i % names.length],
+      hue: [200, 120, 30, 280, 340, 160][i % 6], wanderT: 4 + Math.random() * 4, chatCooldown: 0, bob: 0,
+    });
+  }
+}
+
+function spawnWalker() {
+  const name = FIRED_NAMES[(Math.random() * FIRED_NAMES.length) | 0];
+  return {
+    x: 12.6, y: 1.6, bob: 0, name,
+    path: [{ x: 12.6, y: 4.7 }, { x: -1.2, y: 4.7 }],
+    speed: 1.35, consoled: false,
+    speech: FIRED_QUIPS[(Math.random()*FIRED_QUIPS.length)|0],
+    speechT: 3.4, speechTimer: 2.0,
+  };
+}
+
+function spawnTask() {
+  const free = state.desks.filter(d => !d.hasTask);
+  if (!free.length) return;
+  const desk = free[(Math.random()*free.length)|0];
+  desk.hasTask = true; desk.taskId = Math.random()*1e9|0;
+  state.tasks.push({ desk, workLeft: 1.6 + Math.random()*1.2 });
+}
+
+function chairSideOf(desk) { return { x: desk.x, y: desk.y + 0.72 }; }
+
+/* ---------------- Day / run control ---------------- */
+function resetRun() {
+  state.day = 1; state.security = 60; state.energy = 100; state.automation = 0;
+  state.totalTasks = 0; state.remoteTasks = 0; state.taxiRides = 0; state.coffeeCups = 0; state.quotasMet = 0;
+  buildOffice(); buildHome(); startDay(1, true);
+}
+function startDay(day, fresh = false) {
+  clearKeys();
+  state.day = day; state.dayTime = 0; state.aiSpawnT = 0; state.rtoTimer = 0;
+  state.location = 'home';
+  state.commute = null;
+  state.tapTarget = null;
+  view.camSnap = true;
+  state.quota = 3 + day;               // Day1:4 ... Day5:8
+  state.tasksDone = 0;
+  state.player.x = 4; state.player.y = 4.6; state.player.moving = false; state.player.bob = 0;
+  state.printerCooldown = 0;
+  state.coolerCooldown = 0;
+  state.napCooldown = 0;
+  state.jigglerCooldown = 0;
+  state.taxiCooldown = 0;
+  state.tasks = [];
+  state.respawnTimers = [];
+  state.homeDesk.hasTask = true;
+  state.homeDesk.workLeft = 1.6 + Math.random() * 1.2;
+  state.homeTaskRespawn = 0;
+  for (const d of state.desks) d.hasTask = false;
+  spawnCoworkers(day);
+  state.walker = null;
+  state.walkerSpawnedToday = false;
+  state.particles.length = 0; state.floaters.length = 0;
+  const initialTasks = Math.min(2 + day, 5);
+  for (let i = 0; i < initialTasks; i++) spawnTask();
+  state.screen = 'playing';
+  showHUD(true); hideAllOverlays();
+  logLine(`Day ${day} — quota: ${state.quota} tasks. Telecommute at home or hail SYNTH-Cab to the office.`, 'ai');
+  if (day >= 3) logLine('RTO Mandate active! Chad is monitoring remote badge swipes harder today.', 'bad');
+  if (!fresh) AudioSys.sfx('dayStart');
+  updateHUD();
+}
+function startCommute(to) {
+  clearKeys();
+  const from = state.location;
+  state.location = 'commute';
+  state.taxiRides++;
+  state.particles.length = 0; state.floaters.length = 0;
+  const ev = TAXI_EVENTS[(Math.random() * TAXI_EVENTS.length) | 0];
+  state.commute = {
+    from, to,
+    elapsed: 0,
+    duration: 4.6,
+    roadOffset: 0,
+    event: ev,
+    eventAt: 1.0,
+    eventResolved: false,
+    eventExpired: false,
+  };
+  AudioSys.sfx('taxiHail');
+  logLine(`SYNTH-Cab dispatched: ${from === 'home' ? 'Home → OmniCorp Office' : 'OmniCorp Office → Home'}.`, 'ai');
+  updateHUD();
+}
+function arriveAt(dest) {
+  const c = state.commute;
+  if (c && c.event && !c.eventResolved && !c.eventExpired) {
+    c.eventExpired = true;
+    c.event.fail();
+  }
+  state.location = dest;
+  state.commute = null;
+  state.tapTarget = null;
+  view.camSnap = true;
+  state.taxiCooldown = 4;
+  state.rtoTimer = 0;
+  state.particles.length = 0; state.floaters.length = 0;
+  if (dest === 'office') {
+    state.player.x = 1.3; state.player.y = 6.5;
+  } else {
+    state.player.x = 4; state.player.y = 6.5;
+  }
+  state.player.moving = false;
+  AudioSys.sfx('taxiArrive');
+  const s = isoToScreen(state.player.x, state.player.y);
+  burst(s.x, s.y - 20, '#58a6ff', 12);
+  logLine(TAXI_RECEIPTS[(Math.random() * TAXI_RECEIPTS.length) | 0], 'ai');
+  if (dest === 'office' && !state.walkerSpawnedToday) {
+    state.walkerSpawnedToday = true;
+    state.walker = spawnWalker();
+    logLine(`${state.walker.name} was “optimized” overnight. ${state.walker.name.split(' ')[0]} is leaving with a box.`, 'bad');
+    AudioSys.sfx('sadTrombone');
+  }
+  updateHUD();
+}
+function endOfDay() {
+  clearKeys();
+  state.screen = 'review';
+  showHUD(false);
+  const hitQuota = state.tasksDone >= state.quota;
+  const energyBonus = Math.round(state.energy / 12);
+  const delta = (hitQuota ? 14 : -18) + energyBonus;
+  const oldAuto = state.automation;
+  state.automation = Math.min(100, state.automation + (hitQuota ? 14 : 7));
+  const autoDelta = Math.round(state.automation - oldAuto);
+  state.security = clamp(state.security + delta, 0, 100);
+  if (hitQuota) state.quotasMet++;
+  const runOver = state.day >= MAX_DAY || state.automation >= 100 || state.security <= 0;
+  document.getElementById('reviewTitle').textContent = `END OF DAY ${state.day}`;
+  document.getElementById('reviewRows').innerHTML = `
+    ${row('Tasks completed', `${state.tasksDone} / ${state.quota} ${hitQuota ? '✅' : '❌'}`)}
+    ${row('Job security', `${delta >= 0 ? '+' : ''}${delta} → ${Math.round(state.security)}%`)}
+    ${row('AI automation', `+${autoDelta} → ${Math.round(state.automation)}%`)}
+    ${row('Remote tasks / Robotaxi', `${state.remoteTasks} WFH · ${state.taxiRides} rides`)}
+    ${row('Quotas met', `${state.quotasMet} / ${state.day}`)}`;
+  document.getElementById('reviewHeadline').textContent = HEADLINES[(Math.random()*HEADLINES.length)|0];
+  document.getElementById('reviewFlavor').textContent = REVIEW_FLAVOR[(Math.random()*REVIEW_FLAVOR.length)|0];
+  document.getElementById('btnNextDay').textContent = runOver ? 'FACE FINAL VERDICT ▸' : `START DAY ${state.day + 1} ▸`;
+  document.getElementById('reviewScreen').classList.remove('hidden');
+  AudioSys.sfx('stamp');
+}
+function row(k, v) { return `<div class="review-row"><span>${k}</span><b>${v}</b></div>`; }
+
+function endRun(kind) { // 'fired' | 'replaced' | 'win'
+  clearKeys();
+  state.screen = 'end'; showHUD(false); hideAllOverlays();
+  const t = document.getElementById('endTitle'), s = document.getElementById('endSub'), f = document.getElementById('endFlavor');
+  if (kind === 'win') {
+    t.textContent = 'EMPLOYEE OF THE MONTH'; t.className = 'good';
+    s.textContent = 'Official Recognition · Form HR-001 (First Edition)';
+    f.textContent = ENDING_FLAVOR_WIN; AudioSys.sfx('win');
+  } else if (kind === 'replaced') {
+    t.innerHTML = 'YOU HAVE BEEN<br>OPTIMIZED.'; t.className = 'bad';
+    s.textContent = 'Replacement Notice · Form AI-404';
+    f.textContent = ENDING_FLAVOR_REPLACED; AudioSys.sfx('fired');
+  } else {
+    t.innerHTML = 'YOU HAVE BEEN<br>LET GO.'; t.className = 'bad';
+    s.textContent = 'Termination Notice · Form HR-666';
+    f.textContent = ENDING_FLAVOR_FIRED; AudioSys.sfx('fired');
+  }
+  document.getElementById('endRows').innerHTML = `
+    ${row('Days survived', `${state.day} / ${MAX_DAY}`)}
+    ${row('Total tasks shipped', `${state.totalTasks} (${state.remoteTasks} remote)`)}
+    ${row('Robotaxi rides', `${state.taxiRides} SYNTH-Cab trips`)}
+    ${row('Coffee consumed', `${state.coffeeCups} cups`)}
+    ${row('Final job security', `${Math.round(state.security)}%`)}
+    ${row('AI automation reached', `${Math.round(state.automation)}%`)}`;
+  document.getElementById('endScreen').classList.remove('hidden');
+  // Save best
+  const score = state.totalTasks * 10 + state.day * 50 + (kind === 'win' ? 500 : 0);
+  try {
+    const prev = JSON.parse(localStorage.getItem('synergy_best') || 'null');
+    if (!prev || score > prev.score) {
+      localStorage.setItem('synergy_best', JSON.stringify({ score, day: state.day, win: kind === 'win' }));
+      updateBestLine();
+    }
+  } catch (e) {}
+}
+
+/* ---------------- HUD helpers ---------------- */
+function showHUD(v) { document.getElementById('hud').style.display = v ? 'block' : 'none'; }
+function hideAllOverlays() {
+  for (const id of ['titleScreen','reviewScreen','endScreen','pauseScreen'])
+    document.getElementById(id).classList.add('hidden');
+}
+function updateHUD() {
+  document.getElementById('hudDay').innerHTML = `${state.day}<small>/${MAX_DAY}</small>`;
+  const mins = 9 * 60 + Math.floor((state.dayTime / DAY_LENGTH) * 8 * 60); // 9:00 → 5:00
+  const h12 = ((Math.floor(mins / 60) + 11) % 12) + 1, mm = mins % 60;
+  const suffix = Math.floor(mins / 60) >= 12 ? 'PM' : 'AM';
+  document.getElementById('hudClock').textContent = `${h12}:${String(mm).padStart(2,'0')} ${suffix}`;
+  document.getElementById('barSecurity').firstElementChild.style.width = state.security + '%';
+  document.getElementById('barEnergy').firstElementChild.style.width = state.energy + '%';
+  document.getElementById('barAuto').firstElementChild.style.width = state.automation + '%';
+  document.getElementById('hudTasks').textContent = `${state.tasksDone} / ${state.quota}`;
+  const locEl = document.getElementById('locationChip');
+  if (locEl) {
+    locEl.className = state.location;
+    locEl.textContent = state.location === 'home' ? '🏠 HOME (WFH)'
+      : state.location === 'commute' ? '🚖 SYNTH-CAB'
+      : '🏢 OFFICE';
+  }
+}
+function logLine(msg, kind = '') {
+  const log = document.getElementById('log');
+  const div = document.createElement('div');
+  div.className = 'log-line ' + kind; div.textContent = msg;
+  log.appendChild(div);
+  while (log.children.length > 4) log.removeChild(log.firstChild);
+  setTimeout(() => { if (div.parentNode) div.remove(); }, 6500);
+}
+function floater(x, y, text, color = '#ffd97d') {
+  state.floaters.push({ x, y, text, color, life: 1.4, vy: -34 });
+}
+function burst(x, y, color, n = 10) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = 20 + Math.random() * 55;
+    state.particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s - 30, life: .7 + Math.random()*.5, maxLife: 1.1, size: 2 + Math.random()*3, color });
+  }
+}
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+/* ---------------- Input (Keyboard + Touch) ---------------- */
+const keys = {};
+const touchInput = { active: false, pointerId: null, mx: 0, my: 0 };
+function resetStickVisual() {
+  const knob = document.getElementById('touchKnob');
+  if (knob && knob.style) knob.style.transform = 'translate(0px, 0px)';
+}
+function clearKeys() {
+  for (const k in keys) keys[k] = false;
+  touchInput.active = false; touchInput.pointerId = null; touchInput.mx = 0; touchInput.my = 0;
+  state.tapTarget = null;
+  resetStickVisual();
+}
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  keys[k] = true;
+  if (e.repeat) return;
+  if (k === 'm') { const m = AudioSys.toggleMute(); document.getElementById('btnMute').textContent = m ? '🔇' : '🔊'; }
+  if (k === 'p') togglePause();
+  if ((k === 'e' || k === ' ') && state.screen === 'playing') tryInteract();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('blur', clearKeys);
+window.addEventListener('resize', updateViewport);
+window.addEventListener('orientationchange', updateViewport);
+window.addEventListener('pointerdown', e => {
+  AudioSys.unlock();
+  if (e.pointerType === 'touch') enableTouchMode();
+});
+
+// Virtual thumbstick
+const stickEl = document.getElementById('touchStick');
+function updateStickFromEvent(e) {
+  const rect = stickEl.getBoundingClientRect ? stickEl.getBoundingClientRect() : { left: 0, top: 0, width: 128, height: 128 };
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  const maxR = Math.max(24, rect.width * 0.34);
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+  touchInput.mx = dx / maxR;
+  touchInput.my = dy / maxR;
+  state.tapTarget = null;
+  const knob = document.getElementById('touchKnob');
+  if (knob && knob.style) knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+}
+if (stickEl) {
+  stickEl.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    enableTouchMode(); AudioSys.unlock();
+    touchInput.active = true; touchInput.pointerId = e.pointerId;
+    if (stickEl.setPointerCapture) try { stickEl.setPointerCapture(e.pointerId); } catch (_) {}
+    updateStickFromEvent(e);
+  });
+  stickEl.addEventListener('pointermove', e => {
+    if (!touchInput.active || e.pointerId !== touchInput.pointerId) return;
+    e.preventDefault();
+    updateStickFromEvent(e);
+  });
+  const endStick = e => {
+    if (!touchInput.active || e.pointerId !== touchInput.pointerId) return;
+    touchInput.active = false; touchInput.pointerId = null; touchInput.mx = 0; touchInput.my = 0;
+    resetStickVisual();
+  };
+  stickEl.addEventListener('pointerup', endStick);
+  stickEl.addEventListener('pointercancel', endStick);
+}
+
+// Contextual action button & tappable prompt
+const touchActionEl = document.getElementById('touchAction');
+if (touchActionEl) {
+  touchActionEl.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    enableTouchMode(); AudioSys.unlock();
+    if (state.screen === 'playing') tryInteract();
+  });
+}
+const promptBarEl = document.getElementById('prompt');
+if (promptBarEl) {
+  promptBarEl.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    AudioSys.unlock();
+    if (state.screen === 'playing') tryInteract();
+  });
+}
+
+// Tap-to-walk (and tap-to-react during Robotaxi commute) on canvas
+canvas.addEventListener('pointerdown', e => {
+  AudioSys.unlock();
+  if (e.pointerType === 'touch') enableTouchMode();
+  if (state.screen !== 'playing') return;
+  if (state.location === 'commute') {
+    if (state.nearTarget && state.nearTarget.type === 'commuteEvent') tryInteract();
+    return;
+  }
+  const { ix, iy } = screenToIso(e.clientX, e.clientY);
+  const g = activeGrid();
+  state.tapTarget = {
+    x: clamp(ix, 0.6, g.w - 0.6),
+    y: clamp(iy, 0.6, g.h - 0.6),
+    autoInteract: true,
+  };
+});
+
+function updateTouchActionUI() {
+  const btn = document.getElementById('touchAction');
+  const iconEl = document.getElementById('touchActIcon');
+  const labelEl = document.getElementById('touchActLabel');
+  if (!btn || !iconEl || !labelEl) return;
+  const t = state.nearTarget;
+  const map = {
+    task: ['💻', 'WORK', true],
+    homeTask: ['💻', 'WFH', true],
+    coffee: ['☕', 'COFFEE', true],
+    homeEspresso: ['☕', 'BREW', true],
+    printer: ['🖨️', 'BRIBE', true],
+    cooler: ['💬', 'GOSSIP', true],
+    chat: ['💬', 'CHAT', true],
+    console: ['📦', 'CONSOLE', true],
+    nap: ['💤', 'NAP', true],
+    jiggler: ['🖱️', 'JIGGLE', true],
+    taxiToOffice: ['🚖', 'OFFICE', true],
+    taxiToHome: ['🚖', 'HOME', true],
+    commuteEvent: ['⚠️', 'REACT', true],
+    printerWait: ['⏳', 'WAIT', false],
+    coolerWait: ['⏳', 'WAIT', false],
+    napWait: ['⏳', 'WAIT', false],
+    jigglerWait: ['⏳', 'WAIT', false],
+    taxiWait: ['⏳', 'WAIT', false],
+  };
+  const [icon, label, ready] = (t && map[t.type]) || ['⚡', 'ACT', false];
+  iconEl.textContent = icon;
+  labelEl.textContent = label;
+  if (btn.classList) {
+    if (ready) btn.classList.add('ready');
+    else btn.classList.remove('ready');
+  }
+}
+
+function togglePause() {
+  if (state.screen === 'playing') { clearKeys(); state.screen = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); showHUD(false); }
+  else if (state.screen === 'paused') { clearKeys(); state.screen = 'playing'; document.getElementById('pauseScreen').classList.add('hidden'); showHUD(true); }
+}
+
+/* ---------------- Interactions ---------------- */
+function nearestInteractable() {
+  if (state.location === 'commute') {
+    const c = state.commute;
+    if (c && c.event && c.elapsed >= c.eventAt && !c.eventResolved && !c.eventExpired) {
+      return { type: 'commuteEvent', ref: c.event, label: c.event.prompt };
+    }
+    return null;
+  }
+  const p = state.player; let best = null, bestD = 1.35;
+  if (state.location === 'home') {
+    // Home Desk (telecommuting)
+    if (state.homeDesk.hasTask) {
+      const c = chairSideOf(state.homeDesk);
+      const d = Math.hypot(p.x - c.x, p.y - c.y);
+      if (d < bestD) { bestD = d; best = { type: 'homeTask', label: 'Telecommute task (+2 security, +3% AI)' }; }
+    }
+    // Home Espresso
+    let d = Math.hypot(p.x - state.homeEspresso.x, p.y - state.homeEspresso.y);
+    if (d < bestD) { bestD = d; best = { type: 'homeEspresso', label: 'Brew home espresso (+45 energy)' }; }
+    // Couch power nap
+    d = Math.hypot(p.x - state.homeCouch.x, p.y - state.homeCouch.y);
+    if (d < bestD && state.napCooldown <= 0) { bestD = d; best = { type: 'nap', label: 'Couch power nap (+25 energy)' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'napWait', label: `Too wired to nap… (${Math.ceil(state.napCooldown)}s)` }; }
+    // Mouse Jiggler
+    d = Math.hypot(p.x - state.homeJiggler.x, p.y - state.homeJiggler.y);
+    if (d < bestD && state.jigglerCooldown <= 0) { bestD = d; best = { type: 'jiggler', label: 'Run mouse jiggler (+6 security)' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'jigglerWait', label: `Mouse jiggler cooling down… (${Math.ceil(state.jigglerCooldown)}s)` }; }
+    // Front Door / Robotaxi curb
+    d = Math.hypot(p.x - state.homeCurb.x, p.y - state.homeCurb.y);
+    if (d < bestD && state.taxiCooldown <= 0) { bestD = d; best = { type: 'taxiToOffice', label: 'Hail SYNTH-Cab Robotaxi → Office' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'taxiWait', label: `SYNTH-Cab recalibrating… (${Math.ceil(state.taxiCooldown)}s)` }; }
+    return best;
+  }
+  // --- Office interactables ---
+  // Tasks at desks
+  for (const t of state.tasks) {
+    const c = chairSideOf(t.desk);
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < bestD) { bestD = d; best = { type: 'task', ref: t, label: 'Do task (meeting-free zone)' }; }
+  }
+  // Coffee
+  let d = Math.hypot(p.x - state.coffeeMaker.x, p.y - state.coffeeMaker.y);
+  if (d < bestD) { bestD = d; best = { type: 'coffee', label: 'Drink coffee (+40 energy)' }; }
+  // Printer: bribe AI
+  d = Math.hypot(p.x - state.printer.x, p.y - state.printer.y);
+  if (d < bestD && state.printerCooldown <= 0) { bestD = d; best = { type: 'printer', label: 'Bribe SYNTH-E with toner (−12% automation)' }; }
+  else if (d < bestD) { bestD = d; best = { type: 'printerWait', label: `SYNTH-E is suspicious… (${Math.ceil(state.printerCooldown)}s)` }; }
+  // Water cooler gossip
+  d = Math.hypot(p.x - state.cooler.x, p.y - state.cooler.y);
+  if (d < bestD && state.coolerCooldown <= 0) { bestD = d; best = { type: 'cooler', label: 'Gossip at the water cooler (+8 security)' }; }
+  else if (d < bestD) { bestD = d; best = { type: 'coolerWait', label: `No fresh gossip yet… (${Math.ceil(state.coolerCooldown)}s)` }; }
+  // Office curb / Robotaxi stand
+  d = Math.hypot(p.x - state.officeCurb.x, p.y - state.officeCurb.y);
+  if (d < bestD && state.taxiCooldown <= 0) { bestD = d; best = { type: 'taxiToHome', label: 'Hail SYNTH-Cab Robotaxi → Home (WFH)' }; }
+  else if (d < bestD) { bestD = d; best = { type: 'taxiWait', label: `SYNTH-Cab recalibrating… (${Math.ceil(state.taxiCooldown)}s)` }; }
+  // Coworkers
+  for (const c of state.coworkers) {
+    d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < bestD && c.chatCooldown <= 0) { bestD = d; best = { type: 'chat', ref: c, label: `Chat with ${c.name} (+5 security)` }; }
+  }
+  // Fired walker — console him on his way out
+  if (state.walker && !state.walker.consoled) {
+    const d = Math.hypot(p.x - state.walker.x, p.y - state.walker.y);
+    if (d < bestD) { bestD = d; best = { type: 'console', label: `Console ${state.walker.name.split(' ')[0]} (+6 security)` }; }
+  }
+  return best;
+}
+
+function tryInteract() {
+  const t = state.nearTarget; if (!t) return;
+  const p = state.player;
+  switch (t.type) {
+    case 'commuteEvent': {
+      const c = state.commute;
+      if (!c || c.eventResolved || c.eventExpired) break;
+      c.eventResolved = true;
+      t.ref.resolve();
+      break;
+    }
+    case 'homeTask': {
+      const hd = state.homeDesk;
+      if (!hd.hasTask) break;
+      if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need espresso!', '#f85149'); AudioSys.sfx('buzz'); break; }
+      state.energy = clamp(state.energy - 12, 0, 100);
+      hd.workLeft -= 1;
+      const cs = screenOf(chairSideOf(hd));
+      burst(cs.x, cs.y, '#c4b5fd', 6);
+      if (hd.workLeft <= 0) completeHomeTask(); else AudioSys.sfx('click');
+      break;
+    }
+    case 'homeEspresso':
+      if (state.energy > 88) { floater(p.x, p.y - 0.5, 'Already buzzing at home', '#c4b5fd'); }
+      else {
+        state.energy = clamp(state.energy + 45, 0, 100); state.coffeeCups++;
+        floater(p.x, p.y - 0.5, '+45 ☕ (home roast)', '#c4b5fd'); AudioSys.sfx('coffee');
+        const es = isoToScreen(state.homeEspresso.x, state.homeEspresso.y);
+        burst(es.x, es.y - 20, '#c4b5fd', 8);
+      }
+      break;
+    case 'nap':
+      state.energy = clamp(state.energy + 25, 0, 100);
+      state.napCooldown = 20;
+      floater(p.x, p.y - 0.5, '+25 💤 (camera-off)', '#c4b5fd'); AudioSys.sfx('nap');
+      logLine('You took a 90-second power nap with status set to “In a brainstorm”.', 'good');
+      break;
+    case 'napWait':
+      floater(p.x, p.y - 0.5, 'Still caffeinated, can’t nap yet.', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'jiggler':
+      state.security = clamp(state.security + 6, 0, 100);
+      state.jigglerCooldown = 22;
+      floater(p.x, p.y - 0.5, '+6 security (green dot!)', '#3fb950'); AudioSys.sfx('jiggle');
+      logLine('Mouse jiggler engaged! Teams says you are “Presenting…”.', 'good');
+      break;
+    case 'jigglerWait':
+      floater(p.x, p.y - 0.5, 'Jiggler motor overheating…', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'taxiToOffice':
+      startCommute('office');
+      break;
+    case 'taxiToHome':
+      startCommute('home');
+      break;
+    case 'taxiWait':
+      floater(p.x, p.y - 0.5, 'SYNTH-Cab rebooting LiDAR…', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'task': {
+      const task = t.ref;
+      if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need coffee!', '#f85149'); AudioSys.sfx('buzz'); break; }
+      state.energy = clamp(state.energy - 12, 0, 100);
+      task.workLeft -= 1;
+      burst(screenOf(chairSideOf(task.desk)).x, screenOf(chairSideOf(task.desk)).y, '#ffd97d', 6);
+      if (task.workLeft <= 0) completeTask(task); else AudioSys.sfx('click');
+      break;
+    }
+    case 'coffee':
+      if (state.energy > 88) { floater(p.x, p.y - 0.5, 'Caffeine levels nominal', '#c4b5fd'); }
+      else {
+        state.energy = clamp(state.energy + 40, 0, 100); state.coffeeCups++;
+        floater(p.x, p.y - 0.5, '+40 ☕', '#c4b5fd'); AudioSys.sfx('coffee');
+        burst(...Object.values(isoToScreen(state.coffeeMaker.x, state.coffeeMaker.y)), '#c4b5fd', 8);
+      }
+      break;
+    case 'printer':
+      if (state.automation <= 0) { floater(p.x, p.y - 0.5, 'SYNTH-E is not suspicious yet', '#8b949e'); break; }
+      state.automation = clamp(state.automation - 12, 0, 100);
+      state.printerCooldown = 16;
+      floater(p.x, p.y - 0.5, '−12% automation', '#58a6ff'); AudioSys.sfx('print');
+      logLine('You “accidentally” jammed the toner. SYNTH-E suspects nothing. Probably.', 'ai');
+      break;
+    case 'printerWait':
+      floater(p.x, p.y - 0.5, 'Hold off. SYNTH-E is watching the printer.', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'cooler':
+      state.security = clamp(state.security + 8, 0, 100);
+      state.coolerCooldown = 18;
+      floater(p.x, p.y - 0.5, '+8 security (gossip)', '#3fb950'); AudioSys.sfx('chat');
+      logLine('You learn Chad calls every meeting “a pre-meeting”. Morale improves.', 'good');
+      break;
+    case 'coolerWait':
+      floater(p.x, p.y - 0.5, 'Wait for fresher rumors.', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'console': {
+      const w = state.walker;
+      if (!w || w.consoled) break;
+      w.consoled = true;
+      state.security = clamp(state.security + 6, 0, 100);
+      floater(p.x, p.y - 0.5, '+6 security (human decency)', '#3fb950');
+      logLine(`You told ${w.name.split(' ')[0]} it wasn't their fault. They cried a little. HR logged it as “loitering”.`, 'good');
+      AudioSys.sfx('chat');
+      burst(isoToScreen(w.x, w.y).x, isoToScreen(w.x, w.y).y - 30, '#ffd97d', 10);
+      break;
+    }
+    case 'chat': {
+      const c = t.ref; c.chatCooldown = 25;
+      state.security = clamp(state.security + 5, 0, 100);
+      floater(p.x, p.y - 0.5, '+5 security', '#3fb950'); AudioSys.sfx('chat');
+      logLine(CHITCHAT[(Math.random()*CHITCHAT.length)|0], 'good');
+      break;
+    }
+  }
+  updateHUD();
+}
+function screenOf(o) { return isoToScreen(o.x, o.y); }
+function completeTask(task) {
+  const desk = task.desk;
+  desk.hasTask = false;
+  state.tasks = state.tasks.filter(t => t !== task);
+  state.tasksDone++; state.totalTasks++;
+  state.security = clamp(state.security + 4, 0, 100);
+  state.automation = clamp(state.automation + 2, 0, 100);
+  const s = isoToScreen(desk.x, desk.y);
+  floater(desk.x, desk.y - 0.6, '+TASK SHIPPED', '#3fb950');
+  burst(s.x, s.y - 30, '#ffd97d', 14);
+  logLine(TASK_QUIPS[(Math.random()*TASK_QUIPS.length)|0], 'good');
+  AudioSys.sfx('task');
+  // Respawn a new task elsewhere shortly (in-game timer, pauses & resets cleanly)
+  state.respawnTimers.push(1.2);
+}
+function completeHomeTask() {
+  const hd = state.homeDesk;
+  hd.hasTask = false;
+  state.tasksDone++; state.totalTasks++; state.remoteTasks++;
+  state.security = clamp(state.security + 2, 0, 100);
+  state.automation = clamp(state.automation + 3, 0, 100); // bossware learns faster remotely!
+  const s = isoToScreen(hd.x, hd.y);
+  floater(hd.x, hd.y - 0.6, '+REMOTE TASK (+3% AI)', '#c4b5fd');
+  burst(s.x, s.y - 30, '#c4b5fd', 14);
+  logLine(REMOTE_TASK_QUIPS[(Math.random() * REMOTE_TASK_QUIPS.length) | 0], 'good');
+  AudioSys.sfx('task');
+  state.homeTaskRespawn = 1.0;
+}
+
+/* ---------------- Update loop ---------------- */
+let lastTime = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (t - lastTime) / 1000 || 0.016); lastTime = t;
+  if (state.screen === 'playing') update(dt);
+  render();
+}
+
+function update(dt) {
+  const p = state.player;
+  state.dayTime += dt;
+  state.aiSpawnT += dt;
+  state.printerCooldown = Math.max(0, state.printerCooldown - dt);
+  state.coolerCooldown = Math.max(0, state.coolerCooldown - dt);
+  state.napCooldown = Math.max(0, state.napCooldown - dt);
+  state.jigglerCooldown = Math.max(0, state.jigglerCooldown - dt);
+  state.taxiCooldown = Math.max(0, state.taxiCooldown - dt);
+  for (let i = state.respawnTimers.length - 1; i >= 0; i--) {
+    state.respawnTimers[i] -= dt;
+    if (state.respawnTimers[i] <= 0) {
+      state.respawnTimers.splice(i, 1);
+      spawnTask();
+    }
+  }
+  if (!state.homeDesk.hasTask && state.homeTaskRespawn > 0) {
+    state.homeTaskRespawn -= dt;
+    if (state.homeTaskRespawn <= 0) {
+      state.homeDesk.hasTask = true;
+      state.homeDesk.workLeft = 1.6 + Math.random() * 1.2;
+    }
+  }
+
+  // --- Robotaxi commute update ---
+  if (state.location === 'commute' && state.commute) {
+    const c = state.commute;
+    c.elapsed += dt;
+    const slowedByCone = c.event && c.event.id === 'cone' && c.elapsed >= c.eventAt && !c.eventResolved;
+    c.roadOffset += dt * (slowedByCone ? 45 : 290);
+    if (c.elapsed >= c.duration) {
+      arriveAt(c.to);
+    }
+  } else {
+    // --- movement (keyboard + virtual joystick + tap-to-walk) ---
+    let mx = 0, my = 0;
+    if (keys['w'] || keys['arrowup']) my -= 1;
+    if (keys['s'] || keys['arrowdown']) my += 1;
+    if (keys['a'] || keys['arrowleft']) mx -= 1;
+    if (keys['d'] || keys['arrowright']) mx += 1;
+    if (touchInput.active) { mx += touchInput.mx; my += touchInput.my; }
+    const inputMag = Math.hypot(mx, my);
+    const speed = p.speed * (state.energy < 20 ? 0.62 : 1);
+    const g = activeGrid();
+    if (inputMag > 0.08) {
+      state.tapTarget = null;
+      const throttle = Math.min(1, inputMag);
+      const sx = mx / inputMag, sy = my / inputMag;
+      // Convert screen intent to iso grid delta:
+      // Screen right (+sx) -> grid (+1,-1)/√2; Screen down (+sy) -> grid (+1,+1)/√2.
+      let gx = (sx + sy) * 0.7071, gy = (sy - sx) * 0.7071;
+      const len = Math.hypot(gx, gy);
+      gx /= len; gy /= len;
+      let nx = p.x + gx * speed * throttle * dt, ny = p.y + gy * speed * throttle * dt;
+      ({ nx, ny } = collide(p.x, p.y, nx, ny, 0.32));
+      p.x = clamp(nx, 0.6, g.w - 0.6); p.y = clamp(ny, 0.6, g.h - 0.6);
+      p.moving = true; p.bob += dt * 11 * throttle;
+    } else if (state.tapTarget) {
+      const dx = state.tapTarget.x - p.x, dy = state.tapTarget.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.25) {
+        const shouldAct = state.tapTarget.autoInteract;
+        state.tapTarget = null;
+        p.moving = false;
+        if (shouldAct) {
+          state.nearTarget = nearestInteractable();
+          if (state.nearTarget && !state.nearTarget.type.endsWith('Wait')) tryInteract();
+        }
+      } else {
+        const step = Math.min(dist, speed * dt);
+        let nx = p.x + (dx / dist) * step, ny = p.y + (dy / dist) * step;
+        ({ nx, ny } = collide(p.x, p.y, nx, ny, 0.32));
+        nx = clamp(nx, 0.6, g.w - 0.6); ny = clamp(ny, 0.6, g.h - 0.6);
+        const moved = Math.hypot(nx - p.x, ny - p.y);
+        p.x = nx; p.y = ny;
+        if (moved < step * 0.2) {
+          const shouldAct = state.tapTarget.autoInteract;
+          state.tapTarget = null;
+          p.moving = false;
+          if (shouldAct) {
+            state.nearTarget = nearestInteractable();
+            if (state.nearTarget && !state.nearTarget.type.endsWith('Wait')) tryInteract();
+          }
+        } else {
+          p.moving = true; p.bob += dt * 11;
+        }
+      }
+    } else p.moving = false;
+
+    // --- energy drain (paused while resting in Robotaxi) ---
+    state.energy = clamp(state.energy - dt * 0.55, 0, 100);
+  }
+
+  // --- RTO telecommuting pressure while at home ---
+  if (state.location === 'home') {
+    state.rtoTimer += dt;
+    if (state.rtoTimer >= 14) {
+      state.rtoTimer = 0;
+      const hit = state.day >= 3 ? 4 : 2;
+      state.security = clamp(state.security - hit, 0, 100);
+      floater(p.x, p.y - 0.6, `−${hit} security (RTO check)`, '#f85149');
+      logLine(RTO_NAGS[(Math.random() * RTO_NAGS.length) | 0], 'bad');
+    }
+  }
+
+  // --- office NPCs (always simulate office coworkers/walker when in office) ---
+  if (state.location === 'office') {
+    for (const c of state.coworkers) {
+      c.chatCooldown = Math.max(0, c.chatCooldown - dt);
+      c.wanderT -= dt;
+      const d = Math.hypot(c.tx - c.x, c.ty - c.y);
+      if (d < 0.25 || c.wanderT <= 0) {
+        const tgt = randomClearSpot();
+        c.tx = tgt.x; c.ty = tgt.y; c.wanderT = 4 + Math.random() * 4;
+      } else {
+        const step = c.speed * dt;
+        let nx = c.x + (c.tx - c.x) / d * step, ny = c.y + (c.ty - c.y) / d * step;
+        ({ nx, ny } = collide(c.x, c.y, nx, ny, 0.28, state.obstacles));
+        nx = clamp(nx, 0.7, GRID_W - 0.7); ny = clamp(ny, 0.7, GRID_H - 0.7);
+        const moved = Math.hypot(nx - c.x, ny - c.y);
+        c.x = nx; c.y = ny;
+        if (moved > step * 0.25) c.bob += dt * 7;
+        else c.wanderT = 0; // blocked by obstacle: pick a new target
+      }
+    }
+
+    // --- fired walker (Gary with the box) ---
+    const w = state.walker;
+    if (w) {
+      w.bob += dt * 7;
+      if (w.speechTimer > 0) w.speechTimer -= dt; else if (w.speechT > 0) w.speechT -= dt;
+      const tgt = w.path[0];
+      if (tgt) {
+        const d = Math.hypot(tgt.x - w.x, tgt.y - w.y);
+        if (d < 0.15) { w.path.shift(); if (!w.path.length) state.walker = null; }
+        else { w.x += (tgt.x - w.x) / d * w.speed * dt; w.y += (tgt.y - w.y) / d * w.speed * dt; }
+      } else state.walker = null;
+    }
+  }
+
+  // --- AI pressure events ---
+  if (state.aiSpawnT > 3.2) {
+    state.aiSpawnT = 0;
+    state.automation = clamp(state.automation + 0.35 + state.day * 0.08, 0, 100);
+  }
+  if (Math.random() < dt * 0.06) { // random SYNTH-E suggestions
+    const msgs = ['SYNTH-E auto-completed 3 tasks. They were yours.', 'SYNTH-E scheduled a “quick sync” at 4:58 PM. It is a trap.', 'SYNTH-E wrote your performance review. It is… thorough.', 'SYNTH-E CC’d the entire company. On a diary entry.'];
+    logLine(msgs[(Math.random()*msgs.length)|0], 'ai');
+    state.automation = clamp(state.automation + 2, 0, 100);
+  }
+
+  // --- particles & floaters ---
+  for (const pt of state.particles) { pt.life -= dt; pt.x += pt.vx*dt; pt.y += pt.vy*dt; pt.vy += 60*dt; }
+  state.particles = state.particles.filter(pt => pt.life > 0);
+  for (const f of state.floaters) { f.life -= dt; f.y += f.vy * dt / TILE_H; f.vy *= 0.98; }
+  state.floaters = state.floaters.filter(f => f.life > 0);
+  state.shake = Math.max(0, state.shake - dt * 22);
+
+  // --- near target + prompt ---
+  state.nearTarget = nearestInteractable();
+  const promptEl = document.getElementById('prompt');
+  if (state.nearTarget) { promptEl.style.display = 'block'; document.getElementById('promptText').textContent = state.nearTarget.label; }
+  else promptEl.style.display = 'none';
+  updateTouchActionUI();
+
+  // --- day end / lose conditions ---
+  if (state.dayTime >= DAY_LENGTH) { endOfDay(); return; }
+  if (state.security <= 0) { endRun('fired'); return; }
+  if (state.automation >= 100) { endRun('replaced'); return; }
+
+  updateHUD();
+}
+
+function collide(px, py, nx, ny, r, obsList = activeObstacles()) {
+  // resolve circle vs obstacle rects (axis-aligned in grid space)
+  for (const o of obsList) {
+    const cx = clamp(nx, o.x - o.hw, o.x + o.hw), cy = clamp(ny, o.y - o.hh, o.y + o.hh);
+    const dx = nx - cx, dy = ny - cy, d2 = dx*dx + dy*dy;
+    if (d2 < r * r) {
+      if (d2 === 0) { nx = px; ny = py; continue; }
+      const d = Math.sqrt(d2), push = (r - d) / d;
+      nx += dx * push; ny += dy * push;
+    }
+  }
+  return { nx, ny };
+}
+
+/* ---------------- Rendering ---------------- */
+function render() {
+  computeCamera();
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(view.dpr, view.dpr);
+
+  // Full-viewport background wash
+  const bg = ctx.createRadialGradient(view.cw / 2, view.ch / 2, 60, view.cw / 2, view.ch / 2, Math.max(view.cw, view.ch) * 0.75);
+  if (state.location === 'commute') {
+    bg.addColorStop(0, '#1b2640'); bg.addColorStop(1, '#0b1020');
+  } else if (state.location === 'home') {
+    bg.addColorStop(0, '#27202c'); bg.addColorStop(1, '#110e16');
+  } else {
+    bg.addColorStop(0, '#1c2330'); bg.addColorStop(1, '#10141b');
+  }
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, view.cw, view.ch);
+
+  // World-space camera transform
+  ctx.save();
+  if (view.mobile) {
+    ctx.translate(view.cw / 2, view.ch / 2);
+    ctx.scale(view.scale, view.scale);
+    ctx.translate(-view.camX, -view.camY);
+  }
+  if (state.shake > 0) ctx.translate((Math.random()-0.5)*state.shake, (Math.random()-0.5)*state.shake);
+
+  if (state.location === 'commute' && state.commute) {
+    renderCommute();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  if (state.location === 'home') {
+    drawHomeFloor();
+    drawHomeZoneLabels();
+    drawParkedRobotaxi(4, 8.7);
+  } else {
+    drawFloor();
+    drawZoneLabels();
+    drawParkedRobotaxi(-0.85, 6.5);
+  }
+
+  // Subtle tap-to-walk destination indicator
+  if (state.tapTarget && state.screen === 'playing') {
+    const ts = isoToScreen(state.tapTarget.x, state.tapTarget.y);
+    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
+    ctx.strokeStyle = `rgba(255,217,125,${0.7 * pulse})`;
+    ctx.lineWidth = 2;
+    ellipse(ts.x, ts.y, 14 * pulse, 7 * pulse); ctx.stroke();
+  }
+
+  // Painter's order: gather drawables and sort by depth (x + y)
+  const drawables = [];
+  if (state.location === 'home') {
+    for (const o of state.homeObstacles) {
+      if (o.plant) drawables.push({ depth: o.x + o.y, draw: () => drawPlant(o) });
+      else if (o.solid === 'homeDesk') drawables.push({ depth: o.x + o.y, draw: () => drawHomeDesk(o) });
+      else if (o.solid === 'espresso') drawables.push({ depth: o.x + o.y, draw: () => drawCoffeeMaker(o) });
+      else if (o.solid === 'couch') drawables.push({ depth: o.x + o.y, draw: () => drawCouch(o) });
+      else if (o.solid === 'jiggler') drawables.push({ depth: o.x + o.y, draw: () => drawJiggler(o) });
+    }
+    if (state.homeDesk.hasTask) drawables.push({ depth: state.homeDesk.x + state.homeDesk.y + 0.01, draw: () => drawTaskMarker(state.homeDesk) });
+  } else {
+    for (const o of state.obstacles) {
+      if (o.plant) drawables.push({ depth: o.x + o.y, draw: () => drawPlant(o) });
+      else if (o.solid === 'coffee') drawables.push({ depth: o.x + o.y, draw: () => drawCoffeeMaker(o) });
+      else if (o.solid === 'printer') drawables.push({ depth: o.x + o.y, draw: () => drawPrinter(o) });
+      else if (o.solid === 'cooler') drawables.push({ depth: o.x + o.y, draw: () => drawCooler(o) });
+      else drawables.push({ depth: o.x + o.y, draw: () => drawDesk(o) });
+    }
+    for (const d of state.desks) if (d.hasTask) drawables.push({ depth: d.x + d.y + 0.01, draw: () => drawTaskMarker(d) });
+    for (const c of state.coworkers) drawables.push({ depth: c.x + c.y + 0.02, draw: () => drawPerson(c.x, c.y, c.hue, c.name, false, c.bob) });
+    if (state.walker) drawables.push({ depth: state.walker.x + state.walker.y + 0.02, draw: () => drawWalker(state.walker) });
+  }
+  const p = state.player;
+  drawables.push({ depth: p.x + p.y + 0.02, draw: () => drawPerson(p.x, p.y, 32, 'YOU', true, p.bob) });
+  drawables.sort((a, b) => a.depth - b.depth);
+  for (const d of drawables) d.draw();
+
+  // particles (world-screen space)
+  for (const pt of state.particles) {
+    ctx.globalAlpha = clamp(pt.life / pt.maxLife, 0, 1);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // floaters
+  ctx.textAlign = 'center'; ctx.font = '700 13px Inter, sans-serif';
+  for (const f of state.floaters) {
+    const s = isoToScreen(f.x, f.y);
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)';
+    ctx.strokeText(f.text, s.x, s.y); ctx.fillStyle = f.color; ctx.fillText(f.text, s.x, s.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore(); // end world camera
+
+  // Viewport-space overlays (SYNTH-E watching eye & low energy vignette)
+  if (state.automation > 55 && state.screen === 'playing') drawAIEye();
+
+  if (state.energy < 22 && state.screen === 'playing') {
+    const a = 0.16 + 0.12 * Math.sin(performance.now() / 180);
+    const g = ctx.createRadialGradient(view.cw/2, view.ch/2, Math.min(view.cw, view.ch)/3, view.cw/2, view.ch/2, Math.max(view.cw, view.ch));
+    g.addColorStop(0, 'rgba(80,40,200,0)'); g.addColorStop(1, `rgba(80,40,200,${a})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, view.cw, view.ch);
+  }
+  ctx.restore();
+}
+
+function drawFloor() {
+  for (let y = 0; y < GRID_H; y++) {
+    for (let x = 0; x < GRID_W; x++) {
+      const s = isoToScreen(x + 0.5, y + 0.5);
+      const alt = (x + y) % 2 === 0;
+      const carpet = '#2a3242', carpet2 = '#262e3d';
+      ctx.fillStyle = alt ? carpet : carpet2;
+      diamond(s.x, s.y, TILE_W, TILE_H); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  // Accent rug in the middle
+  const c = isoToScreen(6.5, 6.5);
+  ctx.fillStyle = '#31404f';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 66); ctx.lineTo(c.x + 128, c.y); ctx.lineTo(c.x, c.y + 66); ctx.lineTo(c.x - 128, c.y); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,125,0.14)'; ctx.lineWidth = 2; ctx.stroke();
+  // Office Robotaxi pickup bay highlight
+  const curb = isoToScreen(state.officeCurb.x, state.officeCurb.y);
+  ctx.fillStyle = 'rgba(255,217,125,0.16)';
+  diamond(curb.x, curb.y, TILE_W * 1.05, TILE_H * 1.05); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,125,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function drawHomeFloor() {
+  for (let y = 0; y < HOME_H; y++) {
+    for (let x = 0; x < HOME_W; x++) {
+      const s = isoToScreen(x + 0.5, y + 0.5);
+      const alt = (x + y) % 2 === 0;
+      ctx.fillStyle = alt ? '#4a382b' : '#413024'; // cozy studio wood planks
+      diamond(s.x, s.y, TILE_W, TILE_H); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,230,200,0.05)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  // Cozy woven living-room rug
+  const c = isoToScreen(4, 4.4);
+  ctx.fillStyle = '#4c3556';
+  ctx.beginPath();
+  ctx.moveTo(c.x, c.y - 46); ctx.lineTo(c.x + 92, c.y); ctx.lineTo(c.x, c.y + 46); ctx.lineTo(c.x - 92, c.y); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(196,181,253,0.28)'; ctx.lineWidth = 2; ctx.stroke();
+  // Front door mat + Robotaxi pickup pad
+  const curb = isoToScreen(state.homeCurb.x, state.homeCurb.y);
+  ctx.fillStyle = 'rgba(255,217,125,0.18)';
+  diamond(curb.x, curb.y, TILE_W * 1.1, TILE_H * 1.1); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,125,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+function diamond(x, y, w, h) {
+  ctx.beginPath(); ctx.moveTo(x, y - h/2); ctx.lineTo(x + w/2, y); ctx.lineTo(x, y + h/2); ctx.lineTo(x - w/2, y); ctx.closePath();
+}
+function drawZoneLabels() {
+  ctx.font = '800 9px Inter'; ctx.textAlign = 'center';
+  const zones = [
+    { p: isoToScreen(1.1, 2.4), t: 'BREAK\nNOOK', c: '#8b5cf6' },
+    { p: isoToScreen(11.6, 2.4), t: 'PRINTER\nOF DOOM', c: '#58a6ff' },
+    { p: isoToScreen(6.5, 12.4), t: 'GOSSIP\nWELL', c: '#3fb950' },
+    { p: isoToScreen(1.0, 6.5), t: 'SYNTH-CAB\nCURB', c: '#ffd97d' },
+  ];
+  ctx.globalAlpha = 0.75;
+  for (const z of zones) {
+    ctx.fillStyle = z.c;
+    z.t.split('\n').forEach((line, i) => ctx.fillText(line, z.p.x, z.p.y + i * 11));
+  }
+  ctx.globalAlpha = 1;
+}
+function drawHomeZoneLabels() {
+  ctx.font = '800 9px Inter'; ctx.textAlign = 'center';
+  const zones = [
+    { p: isoToScreen(4, 1.1), t: 'WFH DESK', c: '#c4b5fd' },
+    { p: isoToScreen(1.2, 2.3), t: 'ESPRESSO', c: '#a78bfa' },
+    { p: isoToScreen(6.6, 3.2), t: 'POWER NAP', c: '#f9a8d4' },
+    { p: isoToScreen(6.6, 6.6), t: 'JIGGLER', c: '#3fb950' },
+    { p: isoToScreen(4, 7.6), t: 'SYNTH-CAB\nPICKUP', c: '#ffd97d' },
+  ];
+  ctx.globalAlpha = 0.8;
+  for (const z of zones) {
+    ctx.fillStyle = z.c;
+    z.t.split('\n').forEach((line, i) => ctx.fillText(line, z.p.x, z.p.y + i * 11));
+  }
+  ctx.globalAlpha = 1;
+}
+function drawHomeDesk(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 6, 44, 16); ctx.fill();
+  drawBox(s, 56, 26, 16, '#7a593d', '#543c28', '#664a32');
+  // Laptop + Zoom ring light
+  ctx.fillStyle = '#161b22'; ctx.fillRect(s.x - 10, s.y - 36, 20, 12);
+  ctx.fillStyle = (Math.sin(performance.now() / 420) > 0 ? '#a78bfa' : '#58a6ff');
+  ctx.fillRect(s.x - 8, s.y - 34, 16, 8);
+  // Ring light halo
+  ctx.strokeStyle = 'rgba(255,244,214,.85)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(s.x + 15, s.y - 38, 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#30363d'; ctx.beginPath(); ctx.moveTo(s.x + 15, s.y - 32); ctx.lineTo(s.x + 15, s.y - 20); ctx.stroke();
+}
+function drawCouch(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 6, 42, 16); ctx.fill();
+  drawBox(s, 54, 28, 14, '#7c3f63', '#522741', '#663251');
+  // Throw pillow
+  ctx.fillStyle = '#ffd97d';
+  roundRect(s.x - 14, s.y - 24, 12, 9, 3); ctx.fill();
+  ctx.fillStyle = '#c4b5fd';
+  roundRect(s.x + 4, s.y - 24, 12, 9, 3); ctx.fill();
+}
+function drawJiggler(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 5, 24, 10); ctx.fill();
+  drawBox(s, 28, 16, 18, '#3b4252', '#252a36', '#2e3440');
+  // Animated jiggling mouse + green "Active" LED
+  const jx = Math.sin(performance.now() / 90) * 3.5;
+  ctx.fillStyle = '#e6edf3';
+  roundRect(s.x - 4 + jx, s.y - 25, 8, 5, 2); ctx.fill();
+  ctx.fillStyle = state.jigglerCooldown > 0 ? '#d29922' : '#3fb950';
+  ctx.beginPath(); ctx.arc(s.x + 8, s.y - 21, 2.4, 0, Math.PI * 2); ctx.fill();
+}
+function drawParkedRobotaxi(ix, iy) {
+  const s = isoToScreen(ix, iy);
+  const t = performance.now() / 1000;
+  // Hover/idle shadow
+  ctx.fillStyle = 'rgba(0,0,0,.42)'; ellipse(s.x, s.y + 6, 36, 14); ctx.fill();
+  // Autonomous pod body
+  drawBox(s, 50, 26, 16, '#e6edf3', '#9aa6b5', '#c9d1d9');
+  // Yellow taxi stripe
+  ctx.fillStyle = '#f0a832'; ctx.fillRect(s.x - 20, s.y - 12, 40, 4);
+  // Tinted windshield
+  ctx.fillStyle = '#1b3a57';
+  roundRect(s.x - 14, s.y - 26, 28, 10, 4); ctx.fill();
+  // Spinning cyan LiDAR dome
+  ctx.fillStyle = '#161b22'; ctx.beginPath(); ctx.arc(s.x, s.y - 31, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.arc(s.x + Math.cos(t * 6) * 2.5, s.y - 31, 2.2, 0, Math.PI * 2); ctx.fill();
+  // Subtle LiDAR scan ring
+  ctx.strokeStyle = `rgba(88,166,255,${0.25 + 0.2 * Math.sin(t * 4)})`; ctx.lineWidth = 1.5;
+  ellipse(s.x, s.y - 31, 16 + (t * 20) % 14, 6 + ((t * 20) % 14) * 0.35); ctx.stroke();
+  ctx.fillStyle = '#ffd97d'; ctx.font = '800 7px Inter'; ctx.textAlign = 'center';
+  ctx.fillText('SYNTH-CAB', s.x, s.y - 40);
+}
+function renderCommute() {
+  const c = state.commute;
+  const t = performance.now() / 1000;
+  const progress = clamp(c.elapsed / c.duration, 0, 1);
+  // Night/dusk skyline gradient (overscanned for wide/tall mobile viewports)
+  const sky = ctx.createLinearGradient(0, -300, 0, H + 400);
+  sky.addColorStop(0, '#0b1020'); sky.addColorStop(0.55, '#1b2640'); sky.addColorStop(1, '#141923');
+  ctx.fillStyle = sky; ctx.fillRect(-600, -400, W + 1200, H + 900);
+
+  // Parallax city skyline silhouettes
+  const scrollFar = (c.roadOffset * 0.18) % 160;
+  ctx.fillStyle = '#141d31';
+  for (let i = -4; i < 14; i++) {
+    const bx = i * 160 - scrollFar;
+    const bh = 110 + (Math.abs(i * 53 + 17) % 110);
+    ctx.fillRect(bx, 390 - bh, 118, bh);
+    // glowing office windows
+    ctx.fillStyle = 'rgba(255,217,125,0.22)';
+    for (let wy = 390 - bh + 14; wy < 370; wy += 22) {
+      for (let wx = bx + 12; wx < bx + 104; wx += 22) {
+        if ((wx + wy) % 3 !== 0) ctx.fillRect(wx, wy, 10, 12);
+      }
+    }
+    ctx.fillStyle = '#141d31';
+  }
+
+  // Asphalt road + sidewalks
+  ctx.fillStyle = '#252c37'; ctx.fillRect(-600, 390, W + 1200, 600);
+  ctx.fillStyle = '#1a1f27'; ctx.fillRect(-600, 425, W + 1200, 200);
+  // Scrolling dashed lane divider
+  const dashOff = c.roadOffset % 96;
+  ctx.fillStyle = '#ffd97d';
+  for (let x = -576; x < W + 600; x += 96) {
+    ctx.fillRect(x - dashOff, 520, 48, 6);
+  }
+  // Roadside glowing guideposts
+  const postOff = (c.roadOffset * 0.9) % 180;
+  for (let x = -540; x < W + 600; x += 180) {
+    ctx.fillStyle = '#30363d'; ctx.fillRect(x - postOff, 378, 8, 42);
+    ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.arc(x - postOff + 4, 378, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Traffic cone on the road when cone event is active & unresolved
+  if (c.event && c.event.id === 'cone' && c.elapsed >= c.eventAt && !c.eventResolved) {
+    const cx = W * 0.64, cy = 534;
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ellipse(cx, cy + 8, 18, 6); ctx.fill();
+    ctx.fillStyle = '#ff6b2b';
+    ctx.beginPath(); ctx.moveTo(cx, cy - 28); ctx.lineTo(cx + 14, cy + 6); ctx.lineTo(cx - 14, cy + 6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(cx - 7, cy - 12, 14, 5);
+  }
+
+  // Sleek SYNTH-Cab Robotaxi cruising center-left
+  const bounce = Math.sin(t * 18) * (c.event && c.event.id === 'cone' && c.elapsed >= c.eventAt && !c.eventResolved ? 0.5 : 2.2);
+  const tx = W * 0.44, ty = 515 + bounce;
+  // Headlight beam
+  const beam = ctx.createLinearGradient(tx + 92, ty, tx + 340, ty);
+  beam.addColorStop(0, 'rgba(140,220,255,0.42)'); beam.addColorStop(1, 'rgba(140,220,255,0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath(); ctx.moveTo(tx + 86, ty - 6); ctx.lineTo(tx + 340, ty - 48); ctx.lineTo(tx + 340, ty + 48); ctx.lineTo(tx + 86, ty + 18); ctx.closePath(); ctx.fill();
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,.5)'; ellipse(tx, 554, 96, 16); ctx.fill();
+  // Lower chassis
+  ctx.fillStyle = '#e6edf3'; roundRect(tx - 92, ty - 28, 184, 52, 18); ctx.fill();
+  // Taxi gold band
+  ctx.fillStyle = '#f0a832'; ctx.fillRect(tx - 88, ty + 2, 176, 8);
+  // Glass cabin dome
+  ctx.fillStyle = '#18324a'; roundRect(tx - 62, ty - 62, 124, 42, 16); ctx.fill();
+  // Passenger silhouette inside (YOU!)
+  ctx.fillStyle = '#e8b98a'; ctx.beginPath(); ctx.arc(tx - 16, ty - 42, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#b37a32'; roundRect(tx - 28, ty - 33, 24, 15, 5); ctx.fill();
+  // Wheels
+  for (const wx of [tx - 54, tx + 54]) {
+    ctx.fillStyle = '#0d1117'; ctx.beginPath(); ctx.arc(wx, ty + 24, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.arc(wx, ty + 24, 7, 0, Math.PI * 2); ctx.fill();
+  }
+  // Roof LiDAR turret + scanning beam
+  ctx.fillStyle = '#161b22'; roundRect(tx - 18, ty - 78, 36, 16, 6); ctx.fill();
+  ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.arc(tx + Math.sin(t * 9) * 9, ty - 70, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffd97d'; ctx.font = '900 11px Inter'; ctx.textAlign = 'center';
+  ctx.fillText('SYNTH-CAB  AUTONOMOUS', tx, ty - 86);
+
+  // Route progress pill
+  const px = W / 2, py = 128;
+  ctx.fillStyle = 'rgba(13,17,23,.84)'; roundRect(px - 220, py - 24, 440, 48, 12); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,125,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.font = '800 12px Inter'; ctx.fillStyle = '#e6edf3'; ctx.textAlign = 'left';
+  ctx.fillText(c.from === 'home' ? '🏠 HOME' : '🏢 OFFICE', px - 200, py + 4);
+  ctx.textAlign = 'right';
+  ctx.fillText(c.to === 'office' ? '🏢 OFFICE' : '🏠 HOME', px + 200, py + 4);
+  // Progress track
+  ctx.fillStyle = '#21262d'; roundRect(px - 110, py - 4, 220, 8, 4); ctx.fill();
+  ctx.fillStyle = '#ffd97d'; roundRect(px - 110, py - 4, 220 * progress, 8, 4); ctx.fill();
+  ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.arc(px - 110 + 220 * progress, py, 6, 0, Math.PI * 2); ctx.fill();
+
+  // Active interactive road event banner
+  if (c.event && c.elapsed >= c.eventAt && !c.eventResolved && !c.eventExpired) {
+    ctx.fillStyle = 'rgba(22,27,34,.92)'; roundRect(px - 260, 196, 520, 74, 14); ctx.fill();
+    ctx.strokeStyle = '#ffd97d'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.font = '900 15px Inter'; ctx.fillStyle = '#ffd97d';
+    ctx.fillText(`⚠️ ${c.event.title}`, px, 224);
+    ctx.font = '600 13px Inter'; ctx.fillStyle = '#e6edf3';
+    ctx.fillText(c.event.desc, px, 249);
+  }
+}
+function drawBox(s, w, h, z, top, left, right) {
+  // top face
+  ctx.fillStyle = top;
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y - z - h/2);
+  ctx.lineTo(s.x + w/2, s.y - z);
+  ctx.lineTo(s.x, s.y - z + h/2);
+  ctx.lineTo(s.x - w/2, s.y - z);
+  ctx.closePath(); ctx.fill();
+  // left face
+  ctx.fillStyle = left;
+  ctx.beginPath();
+  ctx.moveTo(s.x - w/2, s.y - z); ctx.lineTo(s.x, s.y - z + h/2); ctx.lineTo(s.x, s.y + h/2); ctx.lineTo(s.x - w/2, s.y); ctx.closePath(); ctx.fill();
+  // right face
+  ctx.fillStyle = right;
+  ctx.beginPath();
+  ctx.moveTo(s.x + w/2, s.y - z); ctx.lineTo(s.x, s.y - z + h/2); ctx.lineTo(s.x, s.y + h/2); ctx.lineTo(s.x + w/2, s.y); ctx.closePath(); ctx.fill();
+}
+function drawDesk(o) {
+  const s = isoToScreen(o.x, o.y);
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 6, 44, 16); ctx.fill();
+  // desk body
+  drawBox(s, 54, 26, 16, '#5a4632', '#3e3021', '#4a3a29');
+  // monitor
+  ctx.fillStyle = '#141a22'; ctx.fillRect(s.x - 8, s.y - 46, 16, 11);
+  ctx.fillStyle = (Math.sin(performance.now()/500 + o.x*7) > 0 ? '#58a6ff' : '#1f6feb');
+  ctx.fillRect(s.x - 6, s.y - 44, 12, 7);
+  ctx.fillStyle = '#0d1117'; ctx.fillRect(s.x - 2, s.y - 35, 4, 6);
+  // mug
+  ctx.fillStyle = '#c94f4f'; ctx.fillRect(s.x + 12, s.y - 24, 4, 5);
+}
+function drawTaskMarker(d) {
+  const s = isoToScreen(d.x, d.y);
+  const bob = Math.sin(performance.now() / 320) * 4;
+  const y = s.y - 66 + bob;
+  // glow ring
+  ctx.globalAlpha = .35 + .2 * Math.sin(performance.now() / 200);
+  ctx.fillStyle = '#ffd97d'; ellipse(s.x, s.y - 8, 30, 11); ctx.fill(); ctx.globalAlpha = 1;
+  // floating exclamation plaque
+  ctx.fillStyle = '#ffd97d';
+  roundRect(s.x - 11, y - 12, 22, 20, 5); ctx.fill();
+  ctx.fillStyle = '#1a1000'; ctx.font = '900 14px Inter'; ctx.textAlign = 'center'; ctx.fillText('!', s.x, y + 3);
+}
+function drawCoffeeMaker(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 34, 13); ctx.fill();
+  drawBox(s, 34, 20, 30, '#3b2f4a', '#241c30', '#2e2438');
+  // carafe + lights
+  ctx.fillStyle = '#c4b5fd'; ctx.fillRect(s.x - 6, s.y - 22, 12, 9);
+  ctx.fillStyle = (Math.floor(performance.now() / 600) % 2) ? '#3fb950' : '#1a4d2a';
+  ctx.beginPath(); ctx.arc(s.x + 9, s.y - 30, 2.4, 0, 7); ctx.fill();
+  // steam
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5;
+  const t = performance.now() / 400;
+  for (const off of [-4, 0, 4]) {
+    ctx.beginPath(); ctx.moveTo(s.x + off, s.y - 34);
+    ctx.quadraticCurveTo(s.x + off + Math.sin(t + off) * 3, s.y - 42, s.x + off, s.y - 50 + Math.sin(t*1.3 + off) * 2);
+    ctx.stroke();
+  }
+}
+function drawPrinter(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 36, 14); ctx.fill();
+  drawBox(s, 40, 22, 22, '#2c3a4a', '#1a2530', '#222e3b');
+  ctx.fillStyle = '#0d1117'; ctx.fillRect(s.x - 13, s.y - 20, 26, 4); // paper slot
+  const t = performance.now();
+  ctx.fillStyle = (Math.floor(t / 300) % 2) ? '#ff7b72' : '#5c1f1a';
+  ctx.beginPath(); ctx.arc(s.x + 13, s.y - 26, 2.2, 0, 7); ctx.fill(); // angry red eye
+  ctx.fillStyle = '#8b949e'; ctx.font = '700 6px Inter'; ctx.textAlign = 'center'; ctx.fillText('SYNTH-E', s.x, s.y - 6);
+}
+function drawCooler(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 26, 10); ctx.fill();
+  drawBox(s, 18, 16, 34, '#bcd8e6', '#7d99a8', '#93b1c0');
+  // bottle
+  ctx.fillStyle = 'rgba(140,200,255,.75)';
+  roundRect(s.x - 6, s.y - 58, 12, 18, 4); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(s.x - 4, s.y - 54, 3, 10);
+}
+function drawPlant(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 4, 20, 8); ctx.fill();
+  ctx.fillStyle = '#5a3a24'; ctx.beginPath(); ctx.moveTo(s.x - 8, s.y); ctx.lineTo(s.x + 8, s.y); ctx.lineTo(s.x + 5, s.y - 12); ctx.lineTo(s.x - 5, s.y - 12); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#2e7d44';
+  for (const [dx, dy, r] of [[0,-30,9],[-7,-22,7],[7,-22,7],[0,-16,8]]) { ctx.beginPath(); ctx.arc(s.x + dx, s.y + dy, r, 0, 7); ctx.fill(); }
+}
+function drawWalker(w) {
+  const bob = Math.abs(Math.sin(w.bob)) * 3;
+  const s = isoToScreen(w.x, w.y);
+  // Person, desaturated/grey — defeated
+  drawPerson(w.x, w.y, 220, w.name.split(' ')[0].toUpperCase(), false, w.bob, 8);
+  // Cardboard box held in front
+  const by = s.y - 12 - bob + 6;
+  ctx.fillStyle = '#a67c52';
+  roundRect(s.x - 9, by - 7, 18, 12, 2); ctx.fill();
+  ctx.strokeStyle = '#6e5233'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(s.x - 9, by - 1); ctx.lineTo(s.x + 9, by - 1); ctx.stroke();
+  // sad little plant sticking out of the box
+  ctx.strokeStyle = '#2e7d44'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(s.x + 4, by - 7); ctx.lineTo(s.x + 5, by - 13); ctx.stroke();
+  ctx.fillStyle = '#3fa055'; ctx.beginPath(); ctx.arc(s.x + 5, by - 14, 2.6, 0, 7); ctx.fill();
+  // speech bubble
+  if (w.speechT > 0) {
+    ctx.font = '700 9px Inter'; ctx.textAlign = 'center';
+    const tw = Math.min(210, ctx.measureText(w.speech).width + 16);
+    const bx = clamp(s.x, tw / 2 + 8, W - tw / 2 - 8), byy = s.y - 72;
+    ctx.globalAlpha = Math.min(1, w.speechT);
+    ctx.fillStyle = 'rgba(255,255,255,.96)';
+    roundRect(bx - tw / 2, byy - 13, tw, 18, 6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s.x - 5, byy + 5); ctx.lineTo(s.x + 5, byy + 5); ctx.lineTo(s.x, byy + 12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#111';
+    // wrap text if needed: crude clip by splitting words
+    ctx.fillText(w.speech, bx, byy, tw - 8);
+    ctx.globalAlpha = 1;
+  }
+}
+function drawPerson(x, y, hue, label, isPlayer, bob, sat = 45) {
+  const s = isoToScreen(x, y);
+  const bounce = bob ? Math.abs(Math.sin(bob)) * 3.5 : Math.sin(performance.now() / 500 + x * 3) * 1.5;
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,.4)'; ellipse(s.x, s.y + 4, 16, 6.5); ctx.fill();
+  const base = s.y - bounce;
+  // legs
+  ctx.strokeStyle = '#1c2128'; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+  const legSwing = bob ? Math.sin(bob) * 5 : 0;
+  ctx.beginPath(); ctx.moveTo(s.x - 3.5, base - 12); ctx.lineTo(s.x - 4.5 - legSwing, base); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(s.x + 3.5, base - 12); ctx.lineTo(s.x + 4.5 + legSwing, base); ctx.stroke();
+  // torso (shirt)
+  ctx.fillStyle = `hsl(${hue} ${sat}% ${isPlayer ? 55 : 48}%)`;
+  roundRect(s.x - 7.5, base - 26, 15, 17, 5); ctx.fill();
+  // tie for player
+  if (isPlayer) { ctx.fillStyle = '#d4a017'; ctx.beginPath(); ctx.moveTo(s.x, base - 24); ctx.lineTo(s.x - 2.4, base - 17); ctx.lineTo(s.x, base - 11); ctx.lineTo(s.x + 2.4, base - 17); ctx.closePath(); ctx.fill(); }
+  // arms
+  ctx.strokeStyle = `hsl(${hue} ${sat}% ${isPlayer ? 48 : 41}%)`; ctx.lineWidth = 3.6;
+  ctx.beginPath(); ctx.moveTo(s.x - 7, base - 22); ctx.lineTo(s.x - 9.5, base - 12 + legSwing * .6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(s.x + 7, base - 22); ctx.lineTo(s.x + 9.5, base - 12 - legSwing * .6); ctx.stroke();
+  // head
+  ctx.fillStyle = '#e8b98a'; ctx.beginPath(); ctx.arc(s.x, base - 32.5, 6.4, 0, 7); ctx.fill();
+  // hair
+  ctx.fillStyle = isPlayer ? '#3a2b1a' : '#241a12';
+  ctx.beginPath(); ctx.arc(s.x, base - 34.5, 6.2, Math.PI * 1.05, Math.PI * 1.95); ctx.fill();
+  // name tag
+  ctx.font = '700 8px Inter'; ctx.textAlign = 'center';
+  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+  ctx.strokeText(label, s.x, base - 43); ctx.fillStyle = isPlayer ? '#ffd97d' : '#c9d1d9'; ctx.fillText(label, s.x, base - 43);
+}
+function drawAIEye() {
+  const t = performance.now() / 1000;
+  const sw = view.cw, sh = view.ch;
+  const sweep = Math.min(160, sw * 0.25);
+  const ex = sw / 2 + Math.sin(t * 0.7) * sweep, ey = (view.mobile ? 112 : 46) + Math.cos(t * 0.9) * 6;
+  ctx.save(); ctx.globalAlpha = clamp((state.automation - 55) / 45, 0, 1) * (0.75 + 0.25 * Math.sin(t * 2.4));
+  // beam
+  const beam = ctx.createLinearGradient(ex, ey, ex, sh);
+  beam.addColorStop(0, 'rgba(88,166,255,.20)'); beam.addColorStop(1, 'rgba(88,166,255,0)');
+  ctx.fillStyle = beam;
+  ctx.beginPath(); ctx.moveTo(ex - 26, ey); ctx.lineTo(ex + 26, ey); ctx.lineTo(ex + 130, sh); ctx.lineTo(ex - 130, sh); ctx.closePath(); ctx.fill();
+  // eye
+  ctx.fillStyle = '#0d2137'; ctx.beginPath(); ctx.ellipse(ex, ey, 34, 17, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#58a6ff'; ctx.beginPath(); ctx.ellipse(ex, ey, 15, 15 * (0.35 + 0.65 * Math.abs(Math.sin(t * 1.7))), 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#dff0ff'; ctx.beginPath(); ctx.arc(ex, ey, 4.2, 0, 7); ctx.fill();
+  ctx.font = '800 9px Inter'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(120,190,255,.85)';
+  ctx.fillText('S Y N T H - E   I S   W A T C H I N G', ex, ey + 30);
+  ctx.restore();
+}
+function ellipse(x, y, rx, ry) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); }
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+/* ---------------- UI wiring ---------------- */
+document.getElementById('btnStart').addEventListener('click', () => {
+  AudioSys.unlock(); AudioSys.sfx('dayStart');
+  hideAllOverlays(); resetRun();
+});
+document.getElementById('btnRetry').addEventListener('click', () => { AudioSys.sfx('click'); hideAllOverlays(); resetRun(); });
+document.getElementById('btnResume').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
+document.getElementById('btnPause').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
+document.getElementById('btnMute').addEventListener('click', (e) => {
+  const m = AudioSys.toggleMute(); e.currentTarget.textContent = m ? '🔇' : '🔊';
+});
+document.getElementById('btnNextDay').addEventListener('click', () => {
+  AudioSys.sfx('stamp');
+  if (state.automation >= 100) endRun('replaced');
+  else if (state.security <= 0) endRun('fired');
+  else if (state.day >= MAX_DAY) endRun('win');
+  else {
+    hideAllOverlays(); startDay(state.day + 1);
+  }
+});
+
+// Best score line on title
+function updateBestLine() {
+  const el = document.getElementById('bestLine');
+  try {
+    const prev = JSON.parse(localStorage.getItem('synergy_best') || 'null');
+    if (prev && typeof prev.score === 'number') {
+      el.textContent = '';
+      el.append('BEST RUN: ');
+      const b = document.createElement('b');
+      b.textContent = `${prev.score} pts`;
+      el.append(b, ` · Day ${prev.day}${prev.win ? ' · 🏆 EMPLOYEE OF THE MONTH' : ''}`);
+    } else {
+      el.textContent = 'BEST RUN: — (be the first legend)';
+    }
+  } catch (e) { /* ignore */ }
+}
+updateBestLine();
+
+/* ---------------- Boot ---------------- */
+updateViewport();
+buildOffice();
+buildHome();
+spawnCoworkers(1);
+for (let i = 0; i < 4; i++) spawnTask();
+requestAnimationFrame(frame);

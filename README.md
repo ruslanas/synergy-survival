@@ -1,0 +1,44 @@
+# Synergy Survival
+
+An isometric office survival satire. You are a "Synergy Associate" at OmniCorp Dynamics. An AI called SYNTH-E has been installed to "help". Survive 5 workdays.
+
+## Run
+
+Any static file server works:
+
+```bash
+cd synergy-survival
+python3 -m http.server 8777
+# open http://localhost:8777/
+```
+
+No build step, no dependencies.
+
+## Play
+
+- **WASD / Arrow keys** — move around home & the cubicle farm
+- **E / Space** — do tasks, telecommute, drink coffee, chat, bribe the printer, hail SYNTH-Cab Robotaxi, or react to road events
+- **P** — pause · **M** — mute
+- **Mobile / Touch** — virtual thumbstick (bottom-left) or tap anywhere on the floor to walk; tap the contextual Action button (bottom-right), the prompt bar, or anywhere during a Robotaxi road event to interact. Adapts automatically to portrait & landscape mobile screens with a player-following camera.
+
+Goal: finish each day's task quota to keep your job security up. Every task you complete also teaches SYNTH-E your job (+2% Automation). If Automation hits 100% you are replaced; if Job Security hits 0% you are fired. Survive all 5 days to be crowned Employee of the Month — and then report to your new manager, SYNTH-E.
+
+## Systems
+
+- **Home & Telecommuting (WFH)** — each morning you start in your studio apartment with a WFH desk, home espresso (+45 energy), couch power nap (+25 energy, 20s cooldown), and a mouse jiggler (+6 Job Security, 22s cooldown). Remote tasks are fast to reach, but SYNTH-E bossware learns faster (+3% Automation, +2 Job Security) and Chad's periodic RTO checks drain Job Security (harder on Days 3–5).
+- **SYNTH-Cab Robotaxi** — walk to the curb at Home or the Office and press E to hail an autonomous Robotaxi between locations. During the ride, react to live road events (traffic cone standoffs, mandatory CEO hologram ads, telemetry uploads, 5★ rating shake-downs) with E/Space.
+- **Office Tasks** — desks with bouncing `!` markers. Each takes 2-3 E presses, drains ~12 energy (+4 Job Security, +2% Automation).
+- **Coffee** (office top-left) — +40 energy. Energy drains slowly all day; below 20 you walk like a zombie.
+- **Printer of Doom** (office top-right) — bribe SYNTH-E with toner: −12% Automation. Only available in the office; 16s cooldown between bribes.
+- **Water cooler / coworkers** — morale/gossip restores Job Security (18s cooldown on the water cooler, 25s per coworker).
+- **SYNTH-E creep** — Automation passively rises every few seconds, faster on later days, plus random "helpful" events.
+- **The box** — the first time you arrive at the office each day, a freshly-optimized colleague walks out with their belongings (Gary from Accounting, Denise from Compliance…). Walk up and console them before they exit (+6 Job Security). They have things to say about synergy.
+- **Deadline** — each day runs 9:00 AM → 5:00 PM (~105s real time). Quota missed → Security hit at review.
+
+## Scoring / persistence
+
+Best run is saved in `localStorage` (`synergy_best`: score, day reached, win flag). Score = tasks×10 + days×50 (+500 for winning).
+
+## Tech
+
+Plain HTML/CSS/Canvas + procedural WebAudio. No frameworks. `js/game.js` is the whole game; `index.html` has markup + CSS.
