@@ -284,6 +284,117 @@ const INBOX_MAILS = [
   { from: 'Nobody', subj: 'You will find attached: nothing', tag: 'ai', time: '10:41 AM', preview: 'Attached is the void where the deck should be. Looking forward to your thoughts.' },
 ];
 
+const CAD_MODELS = [
+  {
+    file: 'Synergy_Flange_v14_FINAL.dwg — OmniCAD 2026',
+    view: 'ISO · WIREFRAME',
+    cmd: '_FILLET · Select 42 edges (19 failed) · Radius &lt;0.00&gt;:',
+    warn: '⚠ OVERCONSTRAINED (19)',
+    layers: [
+      { name: '0_OUTLINE', color: '#38bdf8', on: true },
+      { name: 'BOLT_HOLES', color: '#a78bfa' },
+      { name: 'DIMS_ISO', color: '#fbbf24' },
+      { name: 'BUDGET', color: '#64748b', dim: true },
+    ],
+    svg: `
+      <g stroke="#38bdf8" stroke-width="1.2" fill="none">
+        <polygon points="130,24 202,52 130,80 58,52" fill="rgba(56,189,248,0.08)"/>
+        <polyline points="58,52 58,64 130,92 202,64 202,52"/>
+        <line x1="130" y1="80" x2="130" y2="92"/>
+        <ellipse cx="130" cy="48" rx="28" ry="13" fill="rgba(56,189,248,0.12)"/>
+        <path d="M102,48 L102,34 A28,13 0 0,0 158,34 L158,48"/>
+        <ellipse cx="130" cy="34" rx="28" ry="13" fill="rgba(14,32,54,0.75)"/>
+        <ellipse cx="130" cy="34" rx="13" ry="6" stroke="#7dd3fc"/>
+      </g>
+      <g stroke="#a78bfa" stroke-width="1" fill="none">
+        <ellipse cx="130" cy="68" rx="6" ry="3"/>
+        <ellipse cx="86" cy="52" rx="6" ry="3"/>
+        <ellipse cx="174" cy="52" rx="6" ry="3"/>
+      </g>
+      <g stroke="#38bdf8" stroke-opacity="0.45" stroke-width="0.7" stroke-dasharray="3,2">
+        <line x1="130" y1="14" x2="130" y2="104"/>
+        <line x1="44" y1="52" x2="216" y2="52"/>
+      </g>
+      <g stroke="#fbbf24" stroke-width="0.8" fill="#fbbf24" font-size="7" font-family="ui-monospace,monospace">
+        <line x1="58" y1="98" x2="202" y2="98"/>
+        <line x1="58" y1="68" x2="58" y2="102" stroke-opacity="0.5"/>
+        <line x1="202" y1="68" x2="202" y2="102" stroke-opacity="0.5"/>
+        <text x="130" y="108" text-anchor="middle" stroke="none">42.0 ±0.001 mm · TOL: VIBES</text>
+        <line x1="145" y1="31" x2="188" y2="21"/>
+        <text x="191" y="23" stroke="none">Ø18.5 THRU</text>
+      </g>`,
+  },
+  {
+    file: 'OpenPlan_Cubicle_Pod_v9.dwg — OmniCAD 2026',
+    view: 'AXON · FLOORPLAN',
+    cmd: '_ARRAY · Packing 480 associates into 12 m² · Fit?',
+    warn: '⚠ ZERO PRIVACY',
+    layers: [
+      { name: 'POD_WALLS', color: '#38bdf8', on: true },
+      { name: 'DESK_TINY', color: '#34d399' },
+      { name: 'DIMS_HR', color: '#fbbf24' },
+      { name: 'CHAIRS', color: '#64748b', dim: true },
+    ],
+    svg: `
+      <g stroke="#38bdf8" stroke-width="1.2" fill="none">
+        <polygon points="130,22 184,45 184,92 130,69" fill="rgba(56,189,248,0.06)"/>
+        <polygon points="130,22 76,45 76,92 130,69" fill="rgba(56,189,248,0.1)"/>
+        <polygon points="130,69 184,92 130,114 76,92" fill="rgba(56,189,248,0.04)"/>
+      </g>
+      <g stroke="#34d399" stroke-width="1.1" fill="rgba(52,211,153,0.12)">
+        <polygon points="130,52 162,65 144,73 112,60"/>
+        <polygon points="124,42 142,49 142,58 124,51" fill="rgba(52,211,153,0.2)"/>
+      </g>
+      <g stroke="#f87171" stroke-width="0.9" stroke-dasharray="2,2" fill="none">
+        <circle cx="122" cy="88" r="9"/>
+        <line x1="116" y1="82" x2="128" y2="94"/>
+        <line x1="128" y1="82" x2="116" y2="94"/>
+      </g>
+      <g stroke="#fbbf24" stroke-width="0.8" fill="#fbbf24" font-size="7" font-family="ui-monospace,monospace">
+        <line x1="192" y1="45" x2="192" y2="92"/>
+        <text x="196" y="71" stroke="none">780mm</text>
+        <text x="196" y="80" stroke="none" fill="#34d399">COMPLIANT</text>
+        <text x="64" y="108" stroke="none" fill="#f87171">CHAIR: REMOVED</text>
+      </g>`,
+  },
+  {
+    file: 'SYNTH-Cab_LiDAR_rev7.step — OmniCAD 2026',
+    view: 'SECTION A-A · SOLID',
+    cmd: '_REVOLVE · Traffic cone recognition: 11.4% (ship)',
+    warn: '⚠ CONE BLIND SPOT',
+    layers: [
+      { name: 'ROOF_DOME', color: '#38bdf8', on: true },
+      { name: 'LIDAR_RAYS', color: '#f472b6' },
+      { name: 'DIMS_SPEC', color: '#fbbf24' },
+      { name: 'STEERING', color: '#64748b', dim: true },
+    ],
+    svg: `
+      <g stroke="#38bdf8" stroke-width="1.2" fill="none">
+        <path d="M44,90 L66,64 L148,64 L178,90 Z" fill="rgba(56,189,248,0.08)"/>
+        <line x1="74" y1="64" x2="64" y2="90"/>
+        <line x1="140" y1="64" x2="152" y2="90"/>
+        <rect x="93" y="47" width="28" height="17" rx="4" fill="rgba(56,189,248,0.18)"/>
+        <ellipse cx="107" cy="47" rx="14" ry="4" fill="rgba(125,211,252,0.2)"/>
+        <circle cx="72" cy="94" r="10" fill="#0b1522"/>
+        <circle cx="152" cy="94" r="10" fill="#0b1522"/>
+      </g>
+      <g stroke="#f472b6" stroke-width="0.9" stroke-dasharray="3,2" fill="none">
+        <line x1="121" y1="54" x2="232" y2="34"/>
+        <line x1="121" y1="54" x2="234" y2="62"/>
+        <line x1="121" y1="54" x2="220" y2="86"/>
+      </g>
+      <g stroke="#fb923c" stroke-width="1.1" fill="rgba(251,146,60,0.25)">
+        <polygon points="208,104 214,84 220,104"/>
+        <line x1="204" y1="104" x2="224" y2="104"/>
+      </g>
+      <g stroke="#fbbf24" stroke-width="0.8" fill="#fbbf24" font-size="7" font-family="ui-monospace,monospace">
+        <line x1="107" y1="44" x2="107" y2="28"/>
+        <text x="112" y="34" stroke="none">R 64.0 · AI OPTICS</text>
+        <text x="184" y="116" stroke="none" fill="#fb923c">BLIND 12° (CONE)</text>
+      </g>`,
+  },
+];
+
 const WORK_SCREENS = [
   {
     kind: 'sheet',
@@ -336,6 +447,16 @@ const WORK_SCREENS = [
     kind: 'inbox',
     file: 'Inbox (4,096) — OmniCorp Mail',
     status: ['Marking all as read…', 'Archiving 312 newsletters you never subscribed to', 'Filtering: from:chad → STARRED (mandatory)'],
+  },
+  {
+    kind: 'cad',
+    file: 'Synergy_Flange_v14_FINAL.dwg — OmniCAD 2026',
+    status: [
+      'Rebuilding 412 parametric constraints…',
+      'Warning: sketch over-defined by 19 dimensions',
+      'SYNTH-E auto-filleted your load-bearing wall',
+      'Exporting STL… manifold check failed (shipped anyway)',
+    ],
   },
 ];
 
@@ -400,8 +521,43 @@ const WorkScreen = {
     this.statusTick = 0;
     this.fileEl.textContent = doc.file;
     this.progressEl.style.width = '0%';
-    this.cellEl.textContent = doc.kind === 'sheet' ? 'Sheet1!A1' : (doc.kind === 'deck' ? 'Slide 1 / 12' : (doc.kind === 'ide' ? 'main*' : 'Inbox'));
-    if (doc.kind === 'inbox') {
+    this.cellEl.textContent = doc.kind === 'sheet' ? 'Sheet1!A1' : (doc.kind === 'deck' ? 'Slide 1 / 12' : (doc.kind === 'ide' ? 'main*' : (doc.kind === 'cad' ? 'X:130.0  Y:64.0  Z:12.0 mm  SNAP' : 'Inbox')));
+    if (doc.kind === 'cad') {
+      this.cad = CAD_MODELS[(Math.random() * CAD_MODELS.length) | 0];
+      this.fileEl.textContent = this.cad.file;
+      const layerRows = this.cad.layers.map(l => `
+        <div class="ws-cad-layer${l.on ? ' on' : ''}${l.dim ? ' dim' : ''}">
+          <span class="ws-cad-dot" style="background:${l.color}"></span><span>${l.name}</span>
+        </div>`).join('');
+      this.bodyEl.innerHTML = `
+        <div class="ws-cad">
+          <div class="ws-cad-side">
+            <div class="ws-cad-head">Layers</div>
+            ${layerRows}
+            <div class="ws-cad-layer warn">${this.cad.warn}</div>
+          </div>
+          <div class="ws-cad-main">
+            <div class="ws-cad-view">
+              <div class="ws-cad-badge">${this.cad.view}</div>
+              <div class="ws-cad-snap">OSNAP · ORTHO</div>
+              <svg viewBox="0 0 260 128" preserveAspectRatio="xMidYMid meet">
+                ${this.cad.svg}
+                <g transform="translate(16,112)" font-size="6.5" font-family="ui-monospace,monospace" stroke-width="1.1">
+                  <line x1="0" y1="0" x2="14" y2="0" stroke="#f87171"/><text x="16" y="2" fill="#f87171">X</text>
+                  <line x1="0" y1="0" x2="0" y2="-13" stroke="#34d399"/><text x="-2" y="-15" fill="#34d399">Z</text>
+                  <line x1="0" y1="0" x2="9" y2="-6" stroke="#38bdf8"/><text x="10" y="-7" fill="#38bdf8">Y</text>
+                </g>
+                <g id="wsCadCross" transform="translate(130,64)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="0.6" fill="none">
+                  <line x1="-260" y1="0" x2="260" y2="0"/>
+                  <line x1="0" y1="-130" x2="0" y2="130"/>
+                  <rect x="-4" y="-4" width="8" height="8" stroke="#34d399" stroke-opacity="0.9" stroke-width="0.9"/>
+                </g>
+              </svg>
+            </div>
+            <div class="ws-cad-cmd"><b>CMD:</b> ${this.cad.cmd} <span class="ws-caret">▌</span></div>
+          </div>
+        </div>`;
+    } else if (doc.kind === 'inbox') {
       // Pick 5 deterministic-ish emails per open, unread-weighted
       const pool = [...INBOX_MAILS];
       const picks = [];
@@ -499,6 +655,13 @@ const WorkScreen = {
       this.cellEl.textContent = `Ln ${ln}, Col ${col}  ⎇ main*  TypeScript`;
       const bar = document.getElementById('wsCopilotBar');
       if (bar) bar.style.width = Math.min(100, (this.timer / 1.4) * 100) + '%';
+    } else if (this.doc.kind === 'cad') {
+      const cx = (130 + Math.sin(this.timer * 1.9) * 52).toFixed(1);
+      const cy = (64 + Math.cos(this.timer * 1.3) * 24).toFixed(1);
+      const cz = (12 + Math.sin(this.timer * 0.9) * 4).toFixed(1);
+      this.cellEl.textContent = `X:${cx}  Y:${cy}  Z:${cz} mm  SNAP`;
+      const cross = document.getElementById('wsCadCross');
+      if (cross) cross.setAttribute('transform', `translate(${cx}, ${cy})`);
     } else {
       const n = 1 + Math.floor(this.timer * 1.7) % 5;
       this.cellEl.textContent = `Reading ${n} of 5…`;

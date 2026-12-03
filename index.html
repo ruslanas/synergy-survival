@@ -99,7 +99,7 @@
 
   #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
 
-  /* ============ Coworker Work Screen (fake spreadsheet / deck) ============ */
+  /* ============ Coworker Work Screen (fake spreadsheet / deck / IDE / inbox / CAD) ============ */
   #workScreen {
     position:absolute; z-index:6; left:50%; top:8%; transform:translate(-50%, -14px);
     width:min(460px, calc(100vw - 32px));
@@ -169,6 +169,30 @@
   .ws-term-out { color:#a6e3a1; }
   .ws-caret { animation: wsBlink 1s steps(1) infinite; }
   @keyframes wsBlink { 50% { opacity: 0; } }
+  .ws-cad { display:flex; height:154px; border:1px solid #2b3a4f; border-radius:6px; overflow:hidden; background:#0c1624; font-family:ui-monospace,Menlo,Consolas,monospace; color:#cbd5e1; }
+  .ws-cad-side { width:30%; background:#101a28; border-right:1px solid #1e3148; padding:5px 0; display:flex; flex-direction:column; gap:1px; overflow:hidden; }
+  .ws-cad-head { font-size:7px; font-weight:800; letter-spacing:.1em; color:#64748b; padding:0 7px 3px; text-transform:uppercase; }
+  .ws-cad-layer { font-size:8px; color:#94a3b8; padding:2px 7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:5px; }
+  .ws-cad-layer.on { color:#e2e8f0; background:rgba(56,189,248,.12); border-left:2px solid #38bdf8; }
+  .ws-cad-layer.dim { color:#475569; text-decoration:line-through; }
+  .ws-cad-layer.warn { color:#fbbf24; margin-top:auto; font-size:7.5px; }
+  .ws-cad-dot { width:5px; height:5px; border-radius:50%; flex:none; }
+  .ws-cad-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .ws-cad-view {
+    position:relative; flex:1; overflow:hidden;
+    background-color:#0b1522;
+    background-image:
+      linear-gradient(rgba(56,189,248,.09) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56,189,248,.09) 1px, transparent 1px),
+      linear-gradient(rgba(56,189,248,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56,189,248,.04) 1px, transparent 1px);
+    background-size:28px 28px, 28px 28px, 7px 7px, 7px 7px;
+  }
+  .ws-cad-view svg { width:100%; height:100%; display:block; }
+  .ws-cad-badge { position:absolute; top:4px; left:6px; font-size:7px; font-weight:700; color:#7dd3fc; background:rgba(11,21,34,.78); border:1px solid rgba(56,189,248,.28); border-radius:3px; padding:1px 4px; letter-spacing:.05em; }
+  .ws-cad-snap { position:absolute; top:4px; right:6px; font-size:7px; color:#34d399; background:rgba(11,21,34,.78); border:1px solid rgba(52,211,153,.28); border-radius:3px; padding:1px 4px; }
+  .ws-cad-cmd { background:#08101a; border-top:1px solid #1e3148; padding:3px 7px; font-size:7.5px; color:#7dd3fc; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ws-cad-cmd b { color:#fbbf24; font-weight:700; }
   .ws-statusbar { display:flex; justify-content:space-between; align-items:center; font-size:9px; color:#5f6673; background:#f0f2f6; border-top:1px solid #d7dae2; padding:4px 10px; }
   .ws-progress { height:4px; background:#e3e6ec; overflow:hidden; }
   .ws-progress > div { height:100%; width:0%; background:linear-gradient(90deg,#1a73e8,#34a853); transition:width .12s linear; }
