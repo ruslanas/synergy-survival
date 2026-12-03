@@ -2,6 +2,15 @@
 
 An isometric office survival satire. You are a "Synergy Associate" at OmniCorp Dynamics. An AI called SYNTH-E has been installed to "help". Survive 5 workdays.
 
+
+## Screenshots
+
+![Synergy Survival title screen](assets/screenshots/title.jpg)
+
+![Gameplay in the OmniCorp cubicle farm](assets/screenshots/gameplay.jpg)
+
+A square crop (`assets/screenshots/square.jpg`) is included for social posts.
+
 ## Run
 
 Any static file server works:
