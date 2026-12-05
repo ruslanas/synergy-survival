@@ -70,7 +70,7 @@ function computeCamera() {
     view.camSnap = false;
     return;
   }
-  const baseScale = (state.location === 'home' || state.location === 'burger')
+  const baseScale = (state.location === 'home' || state.location === 'burger' || state.location === 'park')
     ? clamp(Math.min(view.cw / 500, view.ch / 480), 0.65, 1.25)
     : clamp(Math.min(view.cw / 560, view.ch / 470), 0.72, 1.25);
   const plX = ps.x, plY = ps.y - 16;
@@ -102,8 +102,12 @@ const TILE_W = 64, TILE_H = 32, ORIGIN_X = W / 2;
 const GRID_W = 13, GRID_H = 13;
 const HOME_W = 8, HOME_H = 8;
 const BURGER_W = 9, BURGER_H = 9;
+const PARK_W = 10, PARK_H = 10;
 function isoOriginY() {
-  return state.location === 'home' ? 215 : state.location === 'burger' ? 180 : 120;
+  if (state.location === 'home') return 215;
+  if (state.location === 'burger') return 180;
+  if (state.location === 'park') return 170;
+  return 120;
 }
 function isoToScreen(ix, iy) {
   return { x: ORIGIN_X + (ix - iy) * (TILE_W / 2), y: isoOriginY() + (ix + iy) * (TILE_H / 2) };
@@ -111,15 +115,21 @@ function isoToScreen(ix, iy) {
 function activeGrid() {
   if (state.location === 'home') return { w: HOME_W, h: HOME_H };
   if (state.location === 'burger') return { w: BURGER_W, h: BURGER_H };
+  if (state.location === 'park') return { w: PARK_W, h: PARK_H };
   return { w: GRID_W, h: GRID_H };
 }
 function activeObstacles() {
   if (state.location === 'home') return state.homeObstacles;
   if (state.location === 'burger') return state.burgerObstacles;
+  if (state.location === 'park') return state.parkObstacles;
   return state.obstacles;
 }
 function locationName(loc) {
-  return loc === 'home' ? 'HOME' : loc === 'burger' ? 'BURGER LOCATION A' : loc === 'office' ? 'OMNICORP OFFICE' : 'ON THE ROAD';
+  if (loc === 'home') return 'HOME';
+  if (loc === 'burger') return 'BURGER LOCATION A';
+  if (loc === 'park') return 'PARK';
+  if (loc === 'office') return 'OMNICORP OFFICE';
+  return 'ON THE ROAD';
 }
 
 /* ---------------- Audio (procedural WebAudio) ---------------- */
@@ -764,8 +774,20 @@ const state = {
   homeJiggler: { x: 6.6, y: 5.5 },
   homeCurb: { x: 4, y: 7.4 },
   homeBike: { x: 5.7, y: 7.1 },
+  homeParkBike: { x: 2.1, y: 7.1 },
   officeCurb: { x: 0.6, y: 6.5 },
   officeBike: { x: 1.9, y: 7.5 },
+  officeParkBike: { x: 11.2, y: 7.5 },
+  parkBike: { x: 5.0, y: 8.8 },
+  parkBench: { x: 2.3, y: 2.5 },
+  parkGrass: { x: 7.6, y: 2.4 },
+  parkPond: { x: 7.4, y: 6.8 },
+  parkReturnTo: 'office',
+  parkObstacles: [],
+  parkBenchCooldown: 0,
+  parkGrassCooldown: 0,
+  parkPondCooldown: 0,
+  parkVisits: 0,
   burgerCounter: { x: 4.5, y: 2.0 },
   burgerBike: { x: 4.5, y: 7.2 },
   burgerDeliverySpot: { x: 7.1, y: 6.8 },
@@ -825,6 +847,7 @@ function buildOffice() {
   for (const [px,py] of plants) state.obstacles.push({ x: px, y: py, hw: 0.22, hh: 0.22, plant: true });
   // Coffee maker / printer / cooler occupy tiles
   state.obstacles.push({ x: state.officeBike.x, y: state.officeBike.y, hw:.5, hh:.26, solid:'bikeRack' });
+  state.obstacles.push({ x: state.officeParkBike.x, y: state.officeParkBike.y, hw:.5, hh:.26, solid:'parkBikeRack' });
   state.obstacles.push({ x: state.coffeeMaker.x, y: state.coffeeMaker.y, hw:.45, hh:.42, solid:'coffee' });
   state.obstacles.push({ x: state.printer.x, y: state.printer.y, hw:.45, hh:.42, solid:'printer' });
   state.obstacles.push({ x: state.cooler.x, y: state.cooler.y, hw:.35, hh:.35, solid:'cooler' });
@@ -838,6 +861,7 @@ function buildHome() {
     { x: state.homeCouch.x, y: state.homeCouch.y, hw: 0.52, hh: 0.42, solid: 'couch' },
     { x: state.homeJiggler.x, y: state.homeJiggler.y, hw: 0.36, hh: 0.36, solid: 'jiggler' },
     { x: state.homeBike.x, y: state.homeBike.y, hw: 0.48, hh: 0.26, solid: 'bikeRack' },
+    { x: state.homeParkBike.x, y: state.homeParkBike.y, hw: 0.48, hh: 0.26, solid: 'parkBikeRack' },
     { x: 1.3, y: 6.4, hw: 0.22, hh: 0.22, plant: true },
   ];
 }
@@ -858,6 +882,18 @@ function buildBurger() {
     ...w, bob: i, chatCooldown: 0, chatFreeze: 0,
     line: OPTIMIZED_BURGER_LINES[(Math.random() * OPTIMIZED_BURGER_LINES.length) | 0],
   }));
+}
+
+function buildPark() {
+  state.parkObstacles = [
+    { x: state.parkBench.x, y: state.parkBench.y, hw: 0.68, hh: 0.28, solid: 'parkBench' },
+    { x: state.parkPond.x, y: state.parkPond.y, hw: 1.05, hh: 0.7, solid: 'parkPond' },
+    { x: state.parkBike.x, y: state.parkBike.y + 0.65, hw: 0.62, hh: 0.24, solid: 'parkBikeRack' },
+    { x: 1.0, y: 1.1, hw: 0.34, hh: 0.34, solid: 'parkTree' },
+    { x: 8.8, y: 1.4, hw: 0.34, hh: 0.34, solid: 'parkTree' },
+    { x: 1.1, y: 5.2, hw: 0.34, hh: 0.34, solid: 'parkTree' },
+    { x: 8.9, y: 8.5, hw: 0.34, hh: 0.34, solid: 'parkTree' },
+  ];
 }
 
 function isClearOfObstacles(x, y, r = 0.4, obsList = state.obstacles) {
@@ -940,8 +976,8 @@ function isEmployeeAtDesk(desk, radius = 1.55) {
 function resetRun() {
   state.day = 1; state.security = 60; state.energy = 100; state.automation = 0;
   state.totalTasks = 0; state.remoteTasks = 0; state.taxiRides = 0; state.coffeeCups = 0; state.quotasMet = 0;
-  state.burgersEaten = 0; state.deliveries = 0;
-  buildOffice(); buildHome(); buildBurger();
+  state.burgersEaten = 0; state.deliveries = 0; state.parkVisits = 0;
+  buildOffice(); buildHome(); buildBurger(); buildPark();
   if (window.Game3D) Game3D.invalidate();
   startDay(1, true);
 }
@@ -968,6 +1004,9 @@ function startDay(day, fresh = false) {
   state.vacuumCooldown = 0;
   state.vacuumPenaltyCooldown = 0;
   state.burgerOrderCooldown = 0;
+  state.parkBenchCooldown = 0;
+  state.parkGrassCooldown = 0;
+  state.parkPondCooldown = 0;
   state.taxiCooldown = 0;
   state.tasks = [];
   state.respawnTimers = [];
@@ -983,7 +1022,7 @@ function startDay(day, fresh = false) {
   for (let i = 0; i < initialTasks; i++) spawnTask();
   state.screen = 'playing';
   showHUD(true); hideAllOverlays();
-  logLine(`Day ${day} — quota: ${state.quota} tasks. Telecommute, take SYNTH-Cab, or bike to Burger Location A for a side gig.`, 'ai');
+  logLine(`Day ${day} — quota: ${state.quota} tasks. Telecommute, take SYNTH-Cab, or bike to Burger A / the Park.`, 'ai');
   if (day >= 3) logLine('RTO Mandate active! Chad is monitoring remote badge swipes harder today.', 'bad');
   if (!fresh) AudioSys.sfx('dayStart');
   updateHUD();
@@ -1041,6 +1080,7 @@ function arriveAt(dest) {
   const delivery = c && c.delivery;
   const from = c ? c.from : null;
   if (dest === 'burger' && from) state.burgerReturnTo = from;
+  if (dest === 'park' && from) state.parkReturnTo = from;
   state.location = dest;
   state.commute = null;
   state.tapTarget = null;
@@ -1052,6 +1092,8 @@ function arriveAt(dest) {
     state.player.x = 1.3; state.player.y = 6.5;
   } else if (dest === 'burger') {
     state.player.x = 4.5; state.player.y = 6.2;
+  } else if (dest === 'park') {
+    state.player.x = 5.0; state.player.y = 7.9;
   } else {
     state.player.x = 4; state.player.y = 6.5;
   }
@@ -1072,6 +1114,9 @@ function arriveAt(dest) {
   }
   if (dest === 'burger') {
     logLine('🍔 Burger Location A: staffed entirely by OmniCorp “optimized” alumni. The fries are human-made.', 'ai');
+  } else if (dest === 'park') {
+    state.parkVisits++;
+    logLine('🌳 The park: no desks, no meetings, and only one duck with a leadership title.', 'good');
   }
   if (dest === 'office' && !state.walkerSpawnedToday) {
     state.walkerSpawnedToday = true;
@@ -1102,6 +1147,7 @@ function endOfDay() {
     ${row('AI automation', `+${autoDelta} → ${Math.round(state.automation)}%`)}
     ${row('Remote tasks / Robotaxi', `${state.remoteTasks} WFH · ${state.taxiRides} rides`)}
     ${row('Burgers / bicycle deliveries', `${state.burgersEaten} 🍔 · ${state.deliveries} 🚲`)}
+    ${row('Park visits', `${state.parkVisits} 🌳`)}
     ${row('Quotas met', `${state.quotasMet} / ${state.day}`)}`;
   document.getElementById('reviewHeadline').textContent = HEADLINES[(Math.random()*HEADLINES.length)|0];
   document.getElementById('reviewFlavor').textContent = REVIEW_FLAVOR[(Math.random()*REVIEW_FLAVOR.length)|0];
@@ -1134,6 +1180,7 @@ function endRun(kind) { // 'fired' | 'replaced' | 'win'
     ${row('Total tasks shipped', `${state.totalTasks} (${state.remoteTasks} remote)`)}
     ${row('Robotaxi rides', `${state.taxiRides} SYNTH-Cab trips`)}
     ${row('Burgers / bicycle deliveries', `${state.burgersEaten} 🍔 · ${state.deliveries} 🚲`)}
+    ${row('Park visits', `${state.parkVisits} 🌳`)}
     ${row('Coffee consumed', `${state.coffeeCups} cups`)}
     ${row('Final job security', `${Math.round(state.security)}%`)}
     ${row('AI automation reached', `${Math.round(state.automation)}%`)}`;
@@ -1170,6 +1217,7 @@ function updateHUD() {
     locEl.className = state.location;
     locEl.textContent = state.location === 'home' ? '🏠 HOME (WFH)'
       : state.location === 'burger' ? '🍔 BURGER LOCATION A'
+      : state.location === 'park' ? '🌳 PARK'
       : state.location === 'commute' ? (state.commute && state.commute.mode === 'bike' ? '🚲 BICYCLE' : '🚖 SYNTH-CAB')
       : '🏢 OFFICE';
   }
@@ -1323,8 +1371,15 @@ function updateTouchActionUI() {
     taxiToOffice: ['🚖', 'OFFICE', true],
     taxiToHome: ['🚖', 'HOME', true],
     bikeToBurger: ['🚲', 'BURGER A', true],
+    bikeToPark: ['🚲', 'PARK', true],
     bikeToOffice: ['🚲', 'OFFICE', true],
     bikeToHome: ['🚲', 'HOME', true],
+    parkBench: ['🌳', 'BENCH', true],
+    parkBenchWait: ['⏳', 'WAIT', false],
+    parkGrass: ['🌱', 'GRASS', true],
+    parkGrassWait: ['⏳', 'WAIT', false],
+    parkPond: ['🦆', 'DUCKS', true],
+    parkPondWait: ['⏳', 'WAIT', false],
     bikeDelivery: ['🚲', 'DELIVER', true],
     burgerOrder: ['🍔', 'ORDER', true],
     burgerWait: ['⏳', 'WAIT', false],
@@ -1382,9 +1437,33 @@ function nearestInteractable() {
     d = Math.hypot(p.x - state.homeCurb.x, p.y - state.homeCurb.y);
     if (d < bestD && state.taxiCooldown <= 0) { bestD = d; best = { type: 'taxiToOffice', label: 'Hail SYNTH-Cab Robotaxi → Office' }; }
     else if (d < bestD) { bestD = d; best = { type: 'taxiWait', label: `SYNTH-Cab recalibrating… (${Math.ceil(state.taxiCooldown)}s)` }; }
-    // Bicycle rack — the scenic route to Burger Location A
+    // Bicycle racks — Burger Location A or the park
     d = Math.hypot(p.x - state.homeBike.x, p.y - state.homeBike.y);
     if (d < bestD) { bestD = d; best = { type: 'bikeToBurger', label: '🚲 Ride bicycle → Burger Location A' }; }
+    d = Math.hypot(p.x - state.homeParkBike.x, p.y - state.homeParkBike.y);
+    if (d < bestD) { bestD = d; best = { type: 'bikeToPark', label: '🚲 Ride bicycle → Park' }; }
+    return best;
+  }
+  if (state.location === 'park') {
+    // Bench: recover energy and a little perspective
+    let d = Math.hypot(p.x - state.parkBench.x, p.y - (state.parkBench.y + 0.9));
+    if (d < bestD && state.parkBenchCooldown <= 0) { bestD = d; best = { type: 'parkBench', label: 'Sit on the bench (+25 energy, +3 security)' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'parkBenchWait', label: `The bench is recharging your calendar… (${Math.ceil(state.parkBenchCooldown)}s)` }; }
+    // Touch grass: reduce automation
+    d = Math.hypot(p.x - state.parkGrass.x, p.y - state.parkGrass.y);
+    if (d < bestD && state.parkGrassCooldown <= 0) { bestD = d; best = { type: 'parkGrass', label: 'Touch grass (−4% AI automation)' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'parkGrassWait', label: `The grass needs time to grow back… (${Math.ceil(state.parkGrassCooldown)}s)` }; }
+    // Duck pond
+    d = Math.hypot(p.x - state.parkPond.x, p.y - (state.parkPond.y - 1.4));
+    if (d < bestD && state.parkPondCooldown <= 0) { bestD = d; best = { type: 'parkPond', label: 'Feed the ducks (+5 security)' }; }
+    else if (d < bestD) { bestD = d; best = { type: 'parkPondWait', label: `The ducks are in a meeting… (${Math.ceil(state.parkPondCooldown)}s)` }; }
+    // Bicycle back to wherever you came from
+    d = Math.hypot(p.x - state.parkBike.x, p.y - state.parkBike.y);
+    if (d < bestD) {
+      const dest = state.parkReturnTo === 'home' ? 'home' : 'office';
+      bestD = d;
+      best = { type: dest === 'home' ? 'bikeToHome' : 'bikeToOffice', label: `🚲 Ride bicycle → ${dest === 'home' ? 'Home (WFH)' : 'OmniCorp Office'}` };
+    }
     return best;
   }
   if (state.location === 'burger') {
@@ -1431,9 +1510,11 @@ function nearestInteractable() {
   d = Math.hypot(p.x - state.officeCurb.x, p.y - state.officeCurb.y);
   if (d < bestD && state.taxiCooldown <= 0) { bestD = d; best = { type: 'taxiToHome', label: 'Hail SYNTH-Cab Robotaxi → Home (WFH)' }; }
   else if (d < bestD) { bestD = d; best = { type: 'taxiWait', label: `SYNTH-Cab recalibrating… (${Math.ceil(state.taxiCooldown)}s)` }; }
-  // Office bicycle rack
+  // Office bicycle racks
   d = Math.hypot(p.x - state.officeBike.x, p.y - state.officeBike.y);
   if (d < bestD) { bestD = d; best = { type: 'bikeToBurger', label: '🚲 Ride bicycle → Burger Location A' }; }
+  d = Math.hypot(p.x - state.officeParkBike.x, p.y - state.officeParkBike.y);
+  if (d < bestD) { bestD = d; best = { type: 'bikeToPark', label: '🚲 Ride bicycle → Park' }; }
   // Coworkers
   for (const c of state.coworkers) {
     d = Math.hypot(p.x - c.x, p.y - c.y);
@@ -1524,6 +1605,42 @@ function tryInteract() {
       logLine(`${w.name}, ${w.role}: ${w.line}`, 'good');
       break;
     }
+    case 'parkBench':
+      if (state.parkBenchCooldown > 0) break;
+      state.parkBenchCooldown = 20;
+      state.energy = clamp(state.energy + 25, 0, 100);
+      state.security = clamp(state.security + 3, 0, 100);
+      floater(p.x, p.y - 0.5, '+25 energy · +3 security', '#3fb950');
+      logLine('You sit on a bench. A squirrel accepts your out-of-office reply without comment.', 'good');
+      AudioSys.sfx('nap');
+      break;
+    case 'parkBenchWait':
+      floater(p.x, p.y - 0.5, 'Still decompressing…', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'parkGrass':
+      if (state.parkGrassCooldown > 0) break;
+      state.parkGrassCooldown = 15;
+      state.automation = clamp(state.automation - 4, 0, 100);
+      floater(p.x, p.y - 0.5, '−4% AI (touched grass)', '#3fb950');
+      logLine('You touch grass. SYNTH-E marks the activity as “unstructured analog time”.', 'good');
+      AudioSys.sfx('jiggle');
+      burst(isoToScreen(state.parkGrass.x, state.parkGrass.y).x, isoToScreen(state.parkGrass.x, state.parkGrass.y).y - 16, '#3fb950', 10);
+      break;
+    case 'parkGrassWait':
+      floater(p.x, p.y - 0.5, 'The grass is still buffering…', '#8b949e'); AudioSys.sfx('buzz');
+      break;
+    case 'parkPond':
+      if (state.parkPondCooldown > 0) break;
+      state.parkPondCooldown = 18;
+      state.security = clamp(state.security + 5, 0, 100);
+      floater(p.x, p.y - 0.5, '+5 security (duck morale)', '#79c0ff');
+      logLine('You feed the ducks. Their standup lasts four seconds and has no action items.', 'good');
+      AudioSys.sfx('chat');
+      burst(isoToScreen(state.parkPond.x, state.parkPond.y).x, isoToScreen(state.parkPond.x, state.parkPond.y).y - 10, '#79c0ff', 10);
+      break;
+    case 'parkPondWait':
+      floater(p.x, p.y - 0.5, 'The ducks are between bread sprints…', '#8b949e'); AudioSys.sfx('buzz');
+      break;
     case 'bikeDelivery':
       if (state.energy < 10) {
         floater(p.x, p.y - 0.5, 'Too tired to deliver… eat a burger first!', '#f85149');
@@ -1535,6 +1652,9 @@ function tryInteract() {
       break;
     case 'bikeToBurger':
       startBikeRide('burger');
+      break;
+    case 'bikeToPark':
+      startBikeRide('park');
       break;
     case 'bikeToOffice':
       startBikeRide('office');
@@ -1661,6 +1781,9 @@ function update(dt) {
   state.napCooldown = Math.max(0, state.napCooldown - dt);
   state.jigglerCooldown = Math.max(0, state.jigglerCooldown - dt);
   state.burgerOrderCooldown = Math.max(0, state.burgerOrderCooldown - dt);
+  state.parkBenchCooldown = Math.max(0, state.parkBenchCooldown - dt);
+  state.parkGrassCooldown = Math.max(0, state.parkGrassCooldown - dt);
+  state.parkPondCooldown = Math.max(0, state.parkPondCooldown - dt);
   state.taxiCooldown = Math.max(0, state.taxiCooldown - dt);
   for (let i = state.respawnTimers.length - 1; i >= 0; i--) {
     state.respawnTimers[i] -= dt;
@@ -1938,6 +2061,8 @@ function render() {
     bg.addColorStop(0, '#27202c'); bg.addColorStop(1, '#110e16');
   } else if (state.location === 'burger') {
     bg.addColorStop(0, '#3a2415'); bg.addColorStop(1, '#160f0a');
+  } else if (state.location === 'park') {
+    bg.addColorStop(0, '#1d3a2a'); bg.addColorStop(1, '#0b140e');
   } else {
     bg.addColorStop(0, '#1c2330'); bg.addColorStop(1, '#10141b');
   }
@@ -1966,6 +2091,9 @@ function render() {
   } else if (state.location === 'burger') {
     drawBurgerFloor();
     drawBurgerZoneLabels();
+  } else if (state.location === 'park') {
+    drawParkFloor();
+    drawParkZoneLabels();
   } else {
     drawFloor();
     drawZoneLabels();
@@ -1991,6 +2119,7 @@ function render() {
       else if (o.solid === 'couch') drawables.push({ depth: o.x + o.y, draw: () => drawCouch(o) });
       else if (o.solid === 'jiggler') drawables.push({ depth: o.x + o.y, draw: () => drawJiggler(o) });
       else if (o.solid === 'bikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'BURGER A') });
+      else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'PARK') });
     }
     if (state.homeDesk.hasTask) drawables.push({ depth: state.homeDesk.x + state.homeDesk.y + 0.01, draw: () => drawTaskMarker(state.homeDesk) });
     if (state.vacuum) drawables.push({ depth: state.vacuum.x + state.vacuum.y + 0.01, draw: () => drawVacuum(state.vacuum) });
@@ -2006,6 +2135,13 @@ function render() {
       const label = `${w.name.split(' ')[0].toUpperCase()} · OPTIMIZED`;
       drawables.push({ depth: w.x + w.y + 0.02, draw: () => drawPerson(w.x, w.y, w.hue, label, false, w.bob, 38) });
     }
+  } else if (state.location === 'park') {
+    for (const o of state.parkObstacles) {
+      if (o.solid === 'parkTree') drawables.push({ depth: o.x + o.y, draw: () => drawParkTree(o) });
+      else if (o.solid === 'parkBench') drawables.push({ depth: o.x + o.y, draw: () => drawParkBench(o) });
+      else if (o.solid === 'parkPond') drawables.push({ depth: o.x + o.y, draw: () => drawParkPond(o) });
+      else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'HOME / OFFICE') });
+    }
   } else {
     for (const o of state.obstacles) {
       if (o.plant) drawables.push({ depth: o.x + o.y, draw: () => drawPlant(o) });
@@ -2013,6 +2149,7 @@ function render() {
       else if (o.solid === 'printer') drawables.push({ depth: o.x + o.y, draw: () => drawPrinter(o) });
       else if (o.solid === 'cooler') drawables.push({ depth: o.x + o.y, draw: () => drawCooler(o) });
       else if (o.solid === 'bikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'BURGER A') });
+      else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'PARK') });
       else drawables.push({ depth: o.x + o.y, draw: () => drawDesk(o) });
     }
     for (const d of state.desks) if (d.hasTask) drawables.push({ depth: d.x + d.y + 0.01, draw: () => drawTaskMarker(d) });
@@ -2186,6 +2323,86 @@ function drawBurgerZoneLabels() {
     z.t.split('\n').forEach((line, i) => ctx.fillText(line, z.p.x, z.p.y + i * 11));
   }
   ctx.globalAlpha = 1;
+}
+function drawParkFloor() {
+  for (let y = 0; y < PARK_H; y++) {
+    for (let x = 0; x < PARK_W; x++) {
+      const s = isoToScreen(x + 0.5, y + 0.5);
+      const alt = (x + y) % 2 === 0;
+      ctx.fillStyle = alt ? '#3d7044' : '#38683f';
+      diamond(s.x, s.y, TILE_W, TILE_H); ctx.fill();
+      ctx.strokeStyle = 'rgba(220,255,220,.055)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  // Winding path from the bike rack to the bench and pond.
+  const path = [[5,8.8],[5,7.4],[4.4,6.2],[5,5],[6,4.2],[7,3.4],[7.6,2.4],[6,4.2],[4.5,3.6],[3.2,3.2],[2.3,2.5]];
+  for (const [px, py] of path) {
+    const s = isoToScreen(px, py);
+    ctx.fillStyle = '#b7a57c';
+    diamond(s.x, s.y, TILE_W * 0.72, TILE_H * 0.72); ctx.fill();
+    ctx.strokeStyle = 'rgba(80,60,35,.18)'; ctx.stroke();
+  }
+  // Flower patches
+  const flowers = [[1.7,3.5],[2.7,6.8],[6.2,7.6],[8.5,4.2],[3.8,1.4],[7.0,8.6]];
+  for (const [fx, fy] of flowers) {
+    const s = isoToScreen(fx, fy);
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.7;
+      ctx.fillStyle = ['#ffd97d', '#f9a8d4', '#e6edf3'][i % 3];
+      ctx.beginPath(); ctx.arc(s.x + Math.cos(a) * 9, s.y + Math.sin(a) * 4, 1.8, 0, 7); ctx.fill();
+    }
+  }
+}
+function drawParkZoneLabels() {
+  ctx.font = '800 9px Inter'; ctx.textAlign = 'center';
+  const zones = [
+    { p: isoToScreen(7.6, 1.6), t: 'TOUCH\nGRASS', c: '#7ee787' },
+    { p: isoToScreen(7.4, 5.5), t: 'DUCK\nPOND', c: '#79c0ff' },
+    { p: isoToScreen(2.3, 1.8), t: 'POWER\nBENCH', c: '#ffd97d' },
+    { p: isoToScreen(5.0, 9.2), t: 'BIKE\nRACK', c: '#79c0ff' },
+  ];
+  ctx.globalAlpha = 0.8;
+  for (const z of zones) {
+    ctx.fillStyle = z.c;
+    z.t.split('\n').forEach((line, i) => ctx.fillText(line, z.p.x, z.p.y + i * 11));
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParkTree(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 6, 24, 9); ctx.fill();
+  ctx.fillStyle = '#5b3b26'; ctx.fillRect(s.x - 4, s.y - 32, 8, 34);
+  ctx.fillStyle = '#255b32';
+  for (const [dx, dy, r] of [[0,-46,18],[-12,-36,13],[12,-36,13],[0,-27,14]]) {
+    ctx.beginPath(); ctx.arc(s.x + dx, s.y + dy, r, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(126,231,135,.35)';
+  ctx.beginPath(); ctx.arc(s.x - 4, s.y - 49, 7, 0, 7); ctx.fill();
+}
+function drawParkBench(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 5, 32, 9); ctx.fill();
+  ctx.fillStyle = '#3a2d20';
+  ctx.fillRect(s.x - 23, s.y - 8, 4, 14); ctx.fillRect(s.x + 19, s.y - 8, 4, 14);
+  ctx.fillStyle = '#9b6b3f';
+  roundRect(s.x - 27, s.y - 18, 54, 8, 3); ctx.fill();
+  roundRect(s.x - 25, s.y - 30, 50, 8, 3); ctx.fill();
+  ctx.fillStyle = '#c38b52';
+  ctx.fillRect(s.x - 21, s.y - 16, 42, 2); ctx.fillRect(s.x - 19, s.y - 28, 38, 2);
+}
+function drawParkPond(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ellipse(s.x, s.y + 8, 53, 18); ctx.fill();
+  ctx.fillStyle = '#77a66d'; ellipse(s.x, s.y, 56, 25); ctx.fill();
+  ctx.fillStyle = '#3c88b8'; ellipse(s.x, s.y - 2, 50, 21); ctx.fill();
+  ctx.strokeStyle = `rgba(200,240,255,${0.4 + 0.2 * Math.sin(performance.now() / 350)})`;
+  ctx.lineWidth = 1.5; ellipse(s.x, s.y - 2, 38, 13); ctx.stroke();
+  // Two ducks with strong opinions about bread.
+  for (const [dx, dy] of [[-15, -4], [16, 3]]) {
+    ctx.fillStyle = '#f4f1de'; ellipse(s.x + dx, s.y + dy, 7, 4); ctx.fill();
+    ctx.fillStyle = '#e6edf3'; ctx.beginPath(); ctx.arc(s.x + dx + 5, s.y + dy - 4, 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#f0a832'; ctx.fillRect(s.x + dx + 8, s.y + dy - 4, 3, 1.5);
+  }
 }
 function diamond(x, y, w, h) {
   ctx.beginPath(); ctx.moveTo(x, y - h/2); ctx.lineTo(x + w/2, y); ctx.lineTo(x, y + h/2); ctx.lineTo(x - w/2, y); ctx.closePath();
@@ -2518,7 +2735,7 @@ function renderBikeCommute(c) {
   ctx.strokeStyle = 'rgba(240,168,50,.55)'; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.font = '900 13px Inter'; ctx.fillStyle = '#ffb454'; ctx.textAlign = 'center';
   ctx.fillText(c.delivery ? '🚲 BICYCLE DELIVERY · BURGER LOCATION A' : '🚲 BICYCLE COMMUTE', px, py - 4);
-  const short = loc => loc === 'home' ? '🏠 HOME' : loc === 'office' ? '🏢 OFFICE' : '🍔 BURGER A';
+  const short = loc => loc === 'home' ? '🏠 HOME' : loc === 'office' ? '🏢 OFFICE' : loc === 'park' ? '🌳 PARK' : '🍔 BURGER A';
   ctx.font = '800 11px Inter'; ctx.fillStyle = '#e6edf3'; ctx.textAlign = 'left';
   ctx.fillText(short(c.from), px - 228, py + 16);
   ctx.textAlign = 'right';
@@ -2842,6 +3059,7 @@ updateViewport();
 buildOffice();
 buildHome();
 buildBurger();
+buildPark();
 spawnCoworkers(1);
 for (let i = 0; i < 4; i++) spawnTask();
 requestAnimationFrame(frame);

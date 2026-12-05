@@ -139,6 +139,42 @@ const Game3D = (() => {
     }
     return g;
   }
+  function makeParkTree() {
+    const g = new T.Group();
+    cylinder(g, 0.12, 0.17, 0.9, 0x5b3b26, 0, 0.45, 0, 10);
+    sphere(g, 0.55, 0x255b32, 0, 1.15, 0);
+    sphere(g, 0.38, 0x2f7040, -0.32, 1.0, 0.06);
+    sphere(g, 0.4, 0x2f7040, 0.3, 1.02, -0.04);
+    sphere(g, 0.32, 0x3f8a4d, 0, 1.48, 0);
+    return g;
+  }
+  function makeParkBench() {
+    const g = new T.Group();
+    for (const x of [-0.42, 0.42]) {
+      box(g, 0.08, 0.42, 0.08, 0x3a2d20, x, 0.21, 0);
+      box(g, 0.08, 0.55, 0.08, 0x3a2d20, x, 0.55, -0.22);
+    }
+    box(g, 1.05, 0.09, 0.32, 0x9b6b3f, 0, 0.46, 0);
+    box(g, 1.05, 0.28, 0.07, 0x9b6b3f, 0, 0.76, -0.22);
+    for (const y of [0.68, 0.8]) box(g, 0.98, 0.025, 0.02, 0xc38b52, 0, y, -0.175);
+    return g;
+  }
+  function makeParkPond() {
+    const g = new T.Group();
+    const rim = cylinder(g, 1.15, 1.22, 0.12, 0x77a66d, 0, 0.04, 0, 28);
+    rim.scale.z = 0.72;
+    const water = cylinder(g, 1.02, 1.02, 0.08, 0x3c88b8, 0, 0.12, 0, 28, { transparent: true, opacity: 0.82, roughness: 0.25 });
+    water.scale.z = 0.72;
+    for (const [x, z] of [[-0.32, -0.08], [0.35, 0.1]]) {
+      const duck = new T.Group();
+      sphere(duck, 0.11, 0xf4f1de, 0, 0.27, 0);
+      sphere(duck, 0.065, 0xe6edf3, 0.09, 0.34, 0);
+      box(duck, 0.07, 0.025, 0.04, 0xf0a832, 0.16, 0.34, 0);
+      duck.position.set(x, 0, z);
+      g.add(duck);
+    }
+    return g;
+  }
   function makeCoffee() {
     const g = new T.Group();
     box(g, 0.68, 0.8, 0.58, 0x3b2f4a, 0, 0.4, 0);
@@ -358,17 +394,34 @@ const Game3D = (() => {
       root.userData.pulse = padMesh;
       const rack = worldPos({ w, h }, state.burgerBike.x, state.burgerBike.y + 0.65);
       box(root, 1.4, 0.025, 1.1, 0x274258, rack.x, 0.02, rack.z);
+    } else if (loc === 'park') {
+      const path = [[5,8.8],[5,7.4],[4.4,6.2],[5,5],[6,4.2],[7,3.4],[7.6,2.4],[6,4.2],[4.5,3.6],[3.2,3.2],[2.3,2.5]];
+      for (const [px, py] of path) {
+        const p = worldPos({ w, h }, px, py);
+        box(root, 0.7, 0.025, 0.7, 0xb7a57c, p.x, 0.015, p.z);
+      }
+      const rack = worldPos({ w, h }, state.parkBike.x, state.parkBike.y + 0.65);
+      box(root, 1.4, 0.025, 1.1, 0x274258, rack.x, 0.02, rack.z);
+      const sign = makeSign('PARK', '#1d3a2a', '#7ee787', 1.4, 0.42);
+      sign.position.set(0, 1.0, -4.4);
+      root.add(sign);
     }
   }
   function buildMap(loc) {
     const root = new T.Group();
     root.userData.monitors = [];
     if (loc === 'commute') return buildCommute(root);
-    const w = loc === 'home' ? HOME_W : loc === 'burger' ? BURGER_W : GRID_W;
-    const h = loc === 'home' ? HOME_H : loc === 'burger' ? BURGER_H : GRID_H;
-    const floorColors = loc === 'home' ? [0x4a382b, 0x413024] : loc === 'burger' ? [0x6b4a35, 0x62432f] : [0x2a3242, 0x262e3d];
+    const w = loc === 'home' ? HOME_W : loc === 'burger' ? BURGER_W : loc === 'park' ? PARK_W : GRID_W;
+    const h = loc === 'home' ? HOME_H : loc === 'burger' ? BURGER_H : loc === 'park' ? PARK_H : GRID_H;
+    const floorColors = loc === 'home' ? [0x4a382b, 0x413024]
+      : loc === 'burger' ? [0x6b4a35, 0x62432f]
+      : loc === 'park' ? [0x3d7044, 0x38683f]
+      : [0x2a3242, 0x262e3d];
     addFloor(root, w, h, floorColors, loc);
-    const obstacles = loc === 'home' ? state.homeObstacles : loc === 'burger' ? state.burgerObstacles : state.obstacles;
+    const obstacles = loc === 'home' ? state.homeObstacles
+      : loc === 'burger' ? state.burgerObstacles
+      : loc === 'park' ? state.parkObstacles
+      : state.obstacles;
     for (const o of obstacles) {
       let obj = null;
       if (o.plant) obj = makePlant(o);
@@ -377,6 +430,10 @@ const Game3D = (() => {
       else if (o.solid === 'couch') obj = makeCouch();
       else if (o.solid === 'jiggler') obj = makeJiggler();
       else if (o.solid === 'bikeRack') obj = makeBikeRack(loc === 'burger' ? 'BIKES' : 'BURGER A');
+      else if (o.solid === 'parkBikeRack') obj = makeBikeRack(loc === 'park' ? 'HOME / OFFICE' : 'PARK');
+      else if (o.solid === 'parkTree') obj = makeParkTree();
+      else if (o.solid === 'parkBench') obj = makeParkBench();
+      else if (o.solid === 'parkPond') obj = makeParkPond();
       else if (o.solid === 'burgerCounter') obj = makeBurgerCounter();
       else if (o.solid === 'burgerTable') obj = makeBurgerTable();
       else if (o.solid === 'coffee') obj = makeCoffee();
