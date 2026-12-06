@@ -55,6 +55,12 @@
   #barAuto > div { background:linear-gradient(90deg,#58a6ff,#ff7b72); }
 
   #log { position:absolute; left:18px; bottom:18px; width:340px; display:flex; flex-direction:column; gap:5px; }
+  #logHeader { pointer-events:auto; cursor:pointer; width:max-content; max-width:100%;
+    background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.12); color:#c9d1d9;
+    border-radius:8px; padding:4px 10px; font:inherit; font-size:11px; font-weight:700; letter-spacing:.02em; }
+  #logHeader:hover { border-color:rgba(255,217,125,.5); color:#ffd97d; }
+  #log.collapsed { gap:0; }
+  #log.collapsed .log-line { display:none; }
   .log-line { background:rgba(13,17,23,.78); border-left:3px solid #d29922; padding:5px 10px; border-radius:6px;
     font-size:12px; color:#e6edf3; animation:logIn .3s ease; line-height:1.35; }
   .log-line.bad { border-left-color:#f85149; } .log-line.good { border-left-color:#3fb950; } .log-line.ai { border-left-color:#58a6ff; }
@@ -120,6 +126,23 @@
 
   #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
 
+  /* ============ Chat speech bubble (2D + 3D) ============ */
+  #chatBubble {
+    position:absolute; left:0; top:0; z-index:6;
+    max-width:min(360px, calc(100vw - 32px));
+    background:rgba(13,17,23,.94); color:#ffd97d;
+    border:2px solid rgba(255,217,125,.78); border-radius:12px;
+    padding:9px 13px; font:600 13px/1.45 'Inter',sans-serif; text-align:center;
+    pointer-events:none; opacity:0; transform:translate(-50%, calc(-100% - 12px));
+    transition:opacity .12s linear; box-shadow:0 12px 34px rgba(0,0,0,.45);
+  }
+  #chatBubble::after {
+    content:''; position:absolute; left:50%; bottom:-9px; transform:translateX(-50%);
+    border-left:7px solid transparent; border-right:7px solid transparent;
+    border-top:9px solid rgba(255,217,125,.78);
+  }
+  #chatBubble.show { opacity:1; }
+
   /* ============ Coworker Work Screen (fake spreadsheet / deck / IDE / inbox / CAD) ============ */
   #workScreen {
     position:absolute; z-index:6; left:50%; top:8%; transform:translate(-50%, -14px);
@@ -132,6 +155,13 @@
   #workScreen.show { opacity:1; transform:translate(-50%, 0); }
   #workScreen.closing { opacity:0; transform:translate(-50%, -10px); }
   .ws-titlebar { display:flex; align-items:center; gap:8px; background:#e6e8ee; border-bottom:1px solid #c9ccd6; padding:6px 10px; }
+  .ws-collapse { pointer-events:auto; margin-left:2px; background:transparent; border:1px solid rgba(0,0,0,.2); color:#3c4254;
+    border-radius:5px; width:20px; height:18px; line-height:14px; font-weight:900; cursor:pointer; font-size:12px; padding:0; }
+  .ws-collapse:hover { background:rgba(0,0,0,.08); }
+  #workScreen.collapsed .ws-titlebar { border-bottom:none; }
+  #workScreen.collapsed .ws-body,
+  #workScreen.collapsed .ws-progress,
+  #workScreen.collapsed .ws-statusbar { display:none; }
   .ws-dots { display:flex; gap:5px; }
   .ws-dots i { width:9px; height:9px; border-radius:50%; display:block; }
   .ws-dots i:nth-child(1){ background:#ff5f57 } .ws-dots i:nth-child(2){ background:#febc2e } .ws-dots i:nth-child(3){ background:#28c840 }
@@ -266,6 +296,17 @@
   }
   #touchAction .act-icon { font-size:24px; line-height:1; }
   #touchAction .act-label { font-size:10px; letter-spacing:.08em; }
+  #controlsToggle {
+    display:none; position:absolute; left:50%; transform:translateX(-50%);
+    bottom:calc(8px + env(safe-area-inset-bottom, 0px)); z-index:5;
+    background:rgba(13,17,23,.82); border:1px solid rgba(255,255,255,.18); color:#c9d1d9;
+    border-radius:999px; padding:5px 12px; font:inherit; font-size:11px; font-weight:800;
+    pointer-events:auto; cursor:pointer; backdrop-filter:blur(4px);
+  }
+  #controlsToggle:active { transform:translateX(-50%) scale(.94); }
+  body.touch-mode #controlsToggle { display:block; }
+  body.touch-mode.controls-collapsed #mobileControls { display:none; }
+  body.touch-mode.controls-collapsed #controlsToggle { color:#ffd97d; border-color:rgba(255,217,125,.45); }
   #touchAction.ready {
     background:linear-gradient(180deg,#ffd97d,#f0a832); color:#1a1000;
     border-color:#fff3c4; box-shadow:0 6px 0 #8a5a00, 0 12px 30px rgba(240,168,50,.45);
@@ -339,12 +380,14 @@
 <div id="wrap">
   <canvas id="gameCanvas" width="1152" height="720"></canvas>
   <div id="vignette"></div>
+  <div id="chatBubble" role="status" aria-live="polite"></div>
   <!-- Fake coworker "working" screen (spreadsheet / slide deck) -->
   <div id="workScreen" aria-hidden="true">
     <div class="ws-titlebar">
       <div class="ws-dots"><i></i><i></i><i></i></div>
       <div class="ws-app" id="wsFileName">Q3_Synergy_Forecast_FINAL_v7.xlsx</div>
       <div class="ws-sync" id="wsSync">✓ SYNCED · LOCAL ONLY</div>
+      <button class="ws-collapse" id="wsCollapse" type="button" title="Collapse window" aria-expanded="true">—</button>
     </div>
     <div class="ws-body" id="wsBody"></div>
     <div class="ws-progress"><div id="wsProgress"></div></div>
@@ -362,7 +405,7 @@
     </div>
     <div id="quotaChip">TASKS<br><span id="hudTasks">0 / 4</span></div>
     <div id="locationChip" class="home">🏠 HOME (WFH)</div>
-    <div id="log"></div>
+    <div id="log"><button id="logHeader" type="button" aria-expanded="false">🔔 0 ▸</button></div>
     <div id="prompt"><b id="promptKey">E</b><span id="promptText">Interact</span></div>
     <div id="topBtns">
       <button class="icon-btn" id="btnMute" title="Mute (M)">🔊</button>
@@ -376,6 +419,7 @@
         <span class="act-label" id="touchActLabel">ACT</span>
       </button>
     </div>
+    <button id="controlsToggle" type="button" aria-expanded="true" title="Collapse touch controls">🕹️ ▾</button>
   </div>
 
   <!-- TITLE -->

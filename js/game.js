@@ -537,7 +537,9 @@ const WorkScreen = {
   el: null, bodyEl: null, fileEl: null, syncEl: null, statusEl: null, cellEl: null, progressEl: null,
   active: false, timer: 0, dur: 0, doc: null, hideAt: 0, statusTick: 0,
   desk: null, locked: false, awayRadius: 1.55,
+  collapsed: (() => { try { return localStorage.getItem('synergy_windows_collapsed') === '1'; } catch (e) { return false; } })(),
   init() {
+    if (this.el) return; // already wired
     this.el = document.getElementById('workScreen');
     if (!this.el) return;
     this.bodyEl = document.getElementById('wsBody');
@@ -546,6 +548,23 @@ const WorkScreen = {
     this.statusEl = document.getElementById('wsStatus');
     this.cellEl = document.getElementById('wsCell');
     this.progressEl = document.getElementById('wsProgress');
+    const collapseBtn = document.getElementById('wsCollapse');
+    if (collapseBtn) collapseBtn.addEventListener('click', e => { e.stopPropagation(); this.toggleCollapse(); });
+    this.applyCollapse();
+  },
+  applyCollapse() {
+    if (!this.el) return;
+    this.el.classList.toggle('collapsed', this.collapsed);
+    const btn = document.getElementById('wsCollapse');
+    if (!btn) return;
+    btn.textContent = this.collapsed ? '+' : '—';
+    btn.title = this.collapsed ? 'Expand window' : 'Collapse window';
+    btn.setAttribute('aria-expanded', String(!this.collapsed));
+  },
+  toggleCollapse(force) {
+    this.collapsed = typeof force === 'boolean' ? force : !this.collapsed;
+    try { localStorage.setItem('synergy_windows_collapsed', this.collapsed ? '1' : '0'); } catch (e) {}
+    this.applyCollapse();
   },
   show(doc, desk = null) {
     if (!this.el) this.init();
@@ -556,6 +575,7 @@ const WorkScreen = {
     this.statusTick = 0;
     clearTimeout(this.hideAt);
     this.el.classList.remove('locked');
+    this.applyCollapse();
     this.fileEl.textContent = doc.file;
     this.syncEl.textContent = '✓ SYNCED · LOCAL ONLY';
     this.progressEl.style.width = '0%';
@@ -818,6 +838,9 @@ const state = {
   vacuum: null,           // robo-vacuum wandering the apartment
   vacuumCooldown: 0,
   vacuumPenaltyCooldown: 0,
+  mower: null,           // robotic lawn mower roaming the park
+  mowerCooldown: 0,
+  mowerPenaltyCooldown: 0,
   taxiCooldown: 0,
   rtoTimer: 0,
   walker: null,            // fired employee exiting with a box
@@ -862,7 +885,7 @@ function buildHome() {
     { x: state.homeJiggler.x, y: state.homeJiggler.y, hw: 0.36, hh: 0.36, solid: 'jiggler' },
     { x: state.homeBike.x, y: state.homeBike.y, hw: 0.48, hh: 0.26, solid: 'bikeRack' },
     { x: state.homeParkBike.x, y: state.homeParkBike.y, hw: 0.48, hh: 0.26, solid: 'parkBikeRack' },
-    { x: 1.3, y: 6.4, hw: 0.22, hh: 0.22, plant: true },
+    { x: 7.0, y: 0.9, hw: 0.22, hh: 0.22, plant: true },
   ];
 }
 
@@ -925,6 +948,35 @@ function spawnVacuum() {
   };
   logLine('🤖 Robbie the robo-vacuum undocked and is “cleaning”.', 'ai');
   AudioSys.sfx('vacuum');
+}
+
+function spawnLawnMower() {
+  state.mower = {
+    x: 9.2, y: 9.0,
+    tx: 1.5 + Math.random() * 7,
+    ty: 1.5 + Math.random() * 7,
+    speed: 1.5,
+    bumpT: 0,
+    life: 24,
+    clipT: 0,
+  };
+  logLine('🤖 TURF-BOT 3000 rolled out. The park’s grass is now a compliance issue.', 'ai');
+  AudioSys.sfx('vacuum');
+}
+
+function randomHomeSpot(cx = null, cy = null, radius = 0) {
+  for (let tries = 0; tries < 60; tries++) {
+    const x = cx === null ? 0.8 + Math.random() * 6.4 : clamp(cx + (Math.random() - 0.5) * 2 * radius, 0.8, HOME_W - 0.8);
+    const y = cy === null ? 0.8 + Math.random() * 6.4 : clamp(cy + (Math.random() - 0.5) * 2 * radius, 0.8, HOME_H - 0.8);
+    if (!isClearOfObstacles(x, y, 0.45, state.homeObstacles)) continue;
+    // Don't send the vacuum into the plant's awkward little pocket.
+    let nearPlant = false;
+    for (const o of state.homeObstacles) {
+      if (o.plant && Math.abs(x - o.x) < o.hw + 0.75 && Math.abs(y - o.y) < o.hh + 0.75) { nearPlant = true; break; }
+    }
+    if (!nearPlant) return { x, y };
+  }
+  return { x: 4, y: 4.6 };
 }
 
 function spawnCoworkers(day) {
@@ -1003,6 +1055,9 @@ function startDay(day, fresh = false) {
   state.vacuum = null;
   state.vacuumCooldown = 0;
   state.vacuumPenaltyCooldown = 0;
+  state.mower = null;
+  state.mowerCooldown = 6;
+  state.mowerPenaltyCooldown = 0;
   state.burgerOrderCooldown = 0;
   state.parkBenchCooldown = 0;
   state.parkGrassCooldown = 0;
@@ -1022,7 +1077,7 @@ function startDay(day, fresh = false) {
   for (let i = 0; i < initialTasks; i++) spawnTask();
   state.screen = 'playing';
   showHUD(true); hideAllOverlays();
-  logLine(`Day ${day} — quota: ${state.quota} tasks. Telecommute, take SYNTH-Cab, or bike to Burger A / the Park.`, 'ai');
+  logLine(`Day ${day} — quota: ${state.quota} tasks. Home is comfy (slower energy drain). Or bike to Burger A / the Park.`, 'ai');
   if (day >= 3) logLine('RTO Mandate active! Chad is monitoring remote badge swipes harder today.', 'bad');
   if (!fresh) AudioSys.sfx('dayStart');
   updateHUD();
@@ -1222,13 +1277,30 @@ function updateHUD() {
       : '🏢 OFFICE';
   }
 }
+let logCollapsed = true;
+function updateLogHeader() {
+  const log = document.getElementById('log');
+  const header = document.getElementById('logHeader');
+  if (!log || !header) return;
+  log.classList.toggle('collapsed', logCollapsed);
+  const n = log.querySelectorAll('.log-line').length;
+  header.textContent = `🔔 ${n} notification${n === 1 ? '' : 's'} ${logCollapsed ? '▸' : '▾'}`;
+  header.title = logCollapsed ? 'Expand notifications (N)' : 'Collapse notifications (N)';
+  header.setAttribute('aria-expanded', String(!logCollapsed));
+}
+function toggleNotifications(force) {
+  logCollapsed = typeof force === 'boolean' ? force : !logCollapsed;
+  updateLogHeader();
+}
 function logLine(msg, kind = '') {
   const log = document.getElementById('log');
   const div = document.createElement('div');
   div.className = 'log-line ' + kind; div.textContent = msg;
   log.appendChild(div);
-  while (log.children.length > 4) log.removeChild(log.firstChild);
-  setTimeout(() => { if (div.parentNode) div.remove(); }, 6500);
+  let lines = log.querySelectorAll('.log-line');
+  while (lines.length > 4) { lines[0].remove(); lines = log.querySelectorAll('.log-line'); }
+  setTimeout(() => { if (div.parentNode) div.remove(); updateLogHeader(); }, 6500);
+  updateLogHeader();
 }
 function floater(x, y, text, color = '#ffd97d') {
   state.floaters.push({ x, y, text, color, life: 1.4, vy: -34 });
@@ -1244,6 +1316,21 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 /* ---------------- Input (Keyboard + Touch) ---------------- */
 const keys = {};
 const touchInput = { active: false, pointerId: null, mx: 0, my: 0 };
+let controlsCollapsed = false;
+try { controlsCollapsed = localStorage.getItem('synergy_controls_collapsed') === '1'; } catch (e) {}
+function applyControlsCollapsed() {
+  if (document.body && document.body.classList) document.body.classList.toggle('controls-collapsed', controlsCollapsed);
+  const btn = document.getElementById('controlsToggle');
+  if (!btn) return;
+  btn.textContent = controlsCollapsed ? '🕹️ ▴' : '🕹️ ▾';
+  btn.title = controlsCollapsed ? 'Show touch controls' : 'Hide touch controls';
+  btn.setAttribute('aria-expanded', String(!controlsCollapsed));
+}
+function toggleControls(force) {
+  controlsCollapsed = typeof force === 'boolean' ? force : !controlsCollapsed;
+  try { localStorage.setItem('synergy_controls_collapsed', controlsCollapsed ? '1' : '0'); } catch (e) {}
+  applyControlsCollapsed();
+}
 function resetStickVisual() {
   const knob = document.getElementById('touchKnob');
   if (knob && knob.style) knob.style.transform = 'translate(0px, 0px)';
@@ -1261,6 +1348,7 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (k === 'm') { const m = AudioSys.toggleMute(); document.getElementById('btnMute').textContent = m ? '🔇' : '🔊'; }
   if (k === 'v' && window.Game3D) Game3D.toggle();
+  if (k === 'n') toggleNotifications();
   if (k === 'p') togglePause();
   if ((k === 'e' || k === ' ') && state.screen === 'playing' && state.chatFocus <= 0.2) tryInteract();
 });
@@ -1875,7 +1963,9 @@ function update(dt) {
     } else p.moving = false;
 
     // --- energy drain (paused while resting in Robotaxi) ---
-    state.energy = clamp(state.energy - dt * 0.55, 0, 100);
+    // Home is comfy: slippers, a warm lamp, and a slower metabolic rate.
+    const drain = state.location === 'home' ? 0.35 : 0.55;
+    state.energy = clamp(state.energy - dt * drain, 0, 100);
   }
 
   // --- RTO telecommuting pressure while at home ---
@@ -1894,9 +1984,9 @@ function update(dt) {
       } else {
         const d = Math.hypot(v.tx - v.x, v.ty - v.y);
         if (d < 0.3) {
-          // pick a new target: sometimes beeline the player (70%), else random corner
+          // pick a new target: sometimes beeline the player (70%), else a clear spot
           if (Math.random() < 0.7) { v.tx = p.x + (Math.random() - 0.5) * 0.6; v.ty = p.y + (Math.random() - 0.5) * 0.6; }
-          else { v.tx = 1 + Math.random() * 6; v.ty = 1 + Math.random() * 6; }
+          else { const t = randomHomeSpot(); v.tx = t.x; v.ty = t.y; }
         } else {
           const step = v.speed * dt;
           const nx = v.x + (v.tx - v.x) / d * step;
@@ -1904,7 +1994,13 @@ function update(dt) {
           const res = collide(v.x, v.y, nx, ny, 0.22, state.homeObstacles);
           const moved = Math.hypot(res.nx - v.x, res.ny - v.y);
           v.x = clamp(res.nx, 0.4, HOME_W - 0.4); v.y = clamp(res.ny, 0.4, HOME_H - 0.4);
-          if (moved < step * 0.3) { v.bumpT = 0.7; AudioSys.sfx('bonk'); } // bonk
+          if (moved < step * 0.3) {
+            // Don't keep shoving the same sofa: pick a clear target and back off briefly.
+            v.bumpT = 0.55;
+            const t = randomHomeSpot(v.x, v.y, 2.2);
+            v.tx = t.x; v.ty = t.y;
+            AudioSys.sfx('bonk');
+          }
         }
       }
       // Bump into player = slap on the wrist
@@ -1913,7 +2009,7 @@ function update(dt) {
         state.vacuumPenaltyCooldown = 6;
         state.security = clamp(state.security - 3, 0, 100);
         v.bumpT = 1.2;
-        v.tx = 1 + Math.random() * 6; v.ty = 1 + Math.random() * 6; // veer off
+        const vt = randomHomeSpot(v.x, v.y, 2.2); v.tx = vt.x; v.ty = vt.y; // veer off
         floater(p.x, p.y - 0.6, '−3 security (tripped on Robbie)', '#f85149');
         logLine('Robbie the robo-vacuum body-checked you. It logged it as “user interference”.', 'bad');
         AudioSys.sfx('bonk');
@@ -1932,6 +2028,64 @@ function update(dt) {
       state.security = clamp(state.security - hit, 0, 100);
       floater(p.x, p.y - 0.6, `−${hit} security (RTO check)`, '#f85149');
       logLine(RTO_NAGS[(Math.random() * RTO_NAGS.length) | 0], 'bad');
+    }
+  }
+
+  // --- park robotic lawn mower ---
+  if (state.location === 'park') {
+    state.mowerCooldown = Math.max(0, state.mowerCooldown - dt);
+    state.mowerPenaltyCooldown = Math.max(0, state.mowerPenaltyCooldown - dt);
+    if (!state.mower && state.mowerCooldown <= 0 && Math.random() < dt * 0.08) spawnLawnMower();
+    const m = state.mower;
+    if (m) {
+      m.life -= dt;
+      m.clipT -= dt;
+      if (m.clipT <= 0) {
+        m.clipT = 0.18;
+        const ms = isoToScreen(m.x, m.y);
+        for (let i = 0; i < 2; i++) {
+          state.particles.push({
+            x: ms.x + (Math.random() - 0.5) * 16, y: ms.y - 4,
+            vx: (Math.random() - 0.5) * 36, vy: -18 - Math.random() * 22,
+            life: 0.45, maxLife: 0.45, size: 1.4 + Math.random(), color: '#7ee787',
+          });
+        }
+      }
+      const returning = m.life <= 0;
+      if (m.bumpT > 0) m.bumpT -= dt;
+      else {
+        if (returning) { m.tx = 9.2; m.ty = 9.0; }
+        const d = Math.hypot(m.tx - m.x, m.ty - m.y);
+        if (d < 0.25) {
+          if (returning) {
+            state.mower = null;
+            state.mowerCooldown = 18 + Math.random() * 10;
+            logLine('TURF-BOT 3000 returned to its shed to draft a lawn memo.', 'ai');
+          } else {
+            m.tx = 1 + Math.random() * 8; m.ty = 1 + Math.random() * 8;
+          }
+        } else {
+          const step = m.speed * dt;
+          const nx = m.x + (m.tx - m.x) / d * step;
+          const ny = m.y + (m.ty - m.y) / d * step;
+          const res = collide(m.x, m.y, nx, ny, 0.26, state.parkObstacles);
+          const moved = Math.hypot(res.nx - m.x, res.ny - m.y);
+          m.x = clamp(res.nx, 0.5, PARK_W - 0.5); m.y = clamp(res.ny, 0.5, PARK_H - 0.5);
+          if (moved < step * 0.3) { m.bumpT = 0.45; m.tx = 1 + Math.random() * 8; m.ty = 1 + Math.random() * 8; }
+        }
+      }
+      if (!returning && state.mowerPenaltyCooldown <= 0) {
+        const md = Math.hypot(p.x - m.x, p.y - m.y);
+        if (md < 0.48) {
+          state.mowerPenaltyCooldown = 6;
+          state.security = clamp(state.security - 3, 0, 100);
+          state.energy = clamp(state.energy - 2, 0, 100);
+          m.bumpT = 0.8;
+          floater(p.x, p.y - 0.6, '−3 security (mower close shave)', '#f85149');
+          logLine('TURF-BOT 3000 mowed your shoelaces. It tagged your shoes as “tall grass”.', 'bad');
+          AudioSys.sfx('bonk');
+        }
+      }
     }
   }
 
@@ -2033,7 +2187,20 @@ function collide(px, py, nx, ny, r, obsList = activeObstacles()) {
     const cx = clamp(nx, o.x - o.hw, o.x + o.hw), cy = clamp(ny, o.y - o.hh, o.y + o.hh);
     const dx = nx - cx, dy = ny - cy, d2 = dx*dx + dy*dy;
     if (d2 < r * r) {
-      if (d2 === 0) { nx = px; ny = py; continue; }
+      if (d2 < 1e-10) {
+        // Center is inside the obstacle (or exactly on its edge): push out
+        // along the nearest side instead of freezing forever.
+        const dl = Math.abs(nx - (o.x - o.hw));
+        const dr = Math.abs((o.x + o.hw) - nx);
+        const dt = Math.abs(ny - (o.y - o.hh));
+        const db = Math.abs((o.y + o.hh) - ny);
+        const m = Math.min(dl, dr, dt, db);
+        if (m === dl) nx = o.x - o.hw - r;
+        else if (m === dr) nx = o.x + o.hw + r;
+        else if (m === dt) ny = o.y - o.hh - r;
+        else ny = o.y + o.hh + r;
+        continue;
+      }
       const d = Math.sqrt(d2), push = (r - d) / d;
       nx += dx * push; ny += dy * push;
     }
@@ -2041,8 +2208,72 @@ function collide(px, py, nx, ny, r, obsList = activeObstacles()) {
   return { nx, ny };
 }
 
+/* ---------------- Chat bubble (DOM overlay, shared by 2D + 3D) ---------------- */
+const ChatBubble = {
+  el: null, text: '', w: 0, h: 0,
+  init() { this.el = document.getElementById('chatBubble'); },
+  show(text, alpha) {
+    if (!this.el) this.init();
+    if (!this.el) return;
+    if (text !== this.text) {
+      this.text = text;
+      this.el.textContent = text;
+      this.w = 0; this.h = 0;
+    }
+    this.el.classList.add('show');
+    this.el.style.opacity = String(clamp(alpha, 0, 1));
+  },
+  hide() {
+    if (!this.el) return;
+    this.el.classList.remove('show');
+    this.el.style.opacity = '0';
+    this.text = '';
+  },
+  place(clientX, clientY) {
+    if (!this.el) return;
+    const wrap = document.getElementById('wrap');
+    const wr = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    if (!this.w || !this.h) { this.w = this.el.offsetWidth; this.h = this.el.offsetHeight; }
+    const rawX = clientX - wr.left, rawY = clientY - wr.top;
+    const x = clamp(rawX, this.w / 2 + 8, wr.width - this.w / 2 - 8);
+    const y = clamp(rawY, this.h + 24, wr.height - 12);
+    this.el.style.left = x.toFixed(1) + 'px';
+    this.el.style.top = y.toFixed(1) + 'px';
+  },
+};
+
+function chatBubblePoint2D() {
+  const partner = state.chatPartner;
+  const mx = partner ? (state.player.x + partner.x) / 2 : state.player.x;
+  const my = partner ? (state.player.y + partner.y) / 2 : state.player.y;
+  const world = isoToScreen(mx, my);
+  const camActive = view.mobile || state.chatZoom > 0.001;
+  const scale = camActive ? view.scale : 1;
+  const camX = camActive ? view.camX : W / 2;
+  const camY = camActive ? view.camY : H / 2;
+  const logicalX = (world.x - camX) * scale + view.cw / 2;
+  const logicalY = (world.y - camY) * scale + view.ch / 2 - 90 * scale;
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: rect.left + (logicalX / view.cw) * rect.width,
+    y: rect.top + (logicalY / view.ch) * rect.height,
+  };
+}
+
+function renderChatBubble() {
+  const visible = state.screen === 'playing' && state.chatFocus > 0.02 && !!state.chatLine;
+  if (!visible) { ChatBubble.hide(); return; }
+  // The 3D view keeps chat clean: camera zoom only, no overlay bubble.
+  if (window.Game3D && Game3D.enabled) { ChatBubble.hide(); return; }
+  const pt = chatBubblePoint2D();
+  if (!pt) { ChatBubble.hide(); return; }
+  ChatBubble.show(state.chatLine, state.chatZoom);
+  ChatBubble.place(pt.x, pt.y);
+}
+
 /* ---------------- Rendering ---------------- */
 function render() {
+  renderChatBubble();
   if (window.Game3D && Game3D.enabled) {
     Game3D.render();
     return;
@@ -2122,6 +2353,8 @@ function render() {
       else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'PARK') });
     }
     if (state.homeDesk.hasTask) drawables.push({ depth: state.homeDesk.x + state.homeDesk.y + 0.01, draw: () => drawTaskMarker(state.homeDesk) });
+    const lamp = homeLampPos();
+    drawables.push({ depth: lamp.x + lamp.y + 0.01, draw: drawFloorLamp });
     if (state.vacuum) drawables.push({ depth: state.vacuum.x + state.vacuum.y + 0.01, draw: () => drawVacuum(state.vacuum) });
   } else if (state.location === 'burger') {
     for (const o of state.burgerObstacles) {
@@ -2142,6 +2375,7 @@ function render() {
       else if (o.solid === 'parkPond') drawables.push({ depth: o.x + o.y, draw: () => drawParkPond(o) });
       else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'HOME / OFFICE') });
     }
+    if (state.mower) drawables.push({ depth: state.mower.x + state.mower.y + 0.01, draw: () => drawLawnMower(state.mower) });
   } else {
     for (const o of state.obstacles) {
       if (o.plant) drawables.push({ depth: o.x + o.y, draw: () => drawPlant(o) });
@@ -2160,42 +2394,7 @@ function render() {
   drawables.push({ depth: p.x + p.y + 0.02, draw: () => drawPerson(p.x, p.y, 32, 'YOU', true, p.bob) });
   drawables.sort((a, b) => a.depth - b.depth);
   for (const d of drawables) d.draw();
-
-  // Chat speech bubble (world-anchored, above both participants)
-  if (state.chatFocus > 0.02 && state.chatLine) {
-    // Visible world-space rect (accounts for camera transform)
-    const camActive = view.mobile || state.chatZoom > 0.001;
-    const camScale = camActive ? view.scale : 1;
-    const camX = camActive ? view.camX : W / 2;
-    const camY = camActive ? view.camY : H / 2;
-    const viewLeft = camX - view.cw / (2 * camScale);
-    const viewRight = camX + view.cw / (2 * camScale);
-    const anchor = state.chatPartner
-      ? isoToScreen((state.player.x + state.chatPartner.x) / 2, (state.player.y + state.chatPartner.y) / 2)
-      : isoToScreen(state.player.x, state.player.y);
-    ctx.globalAlpha = clamp(state.chatZoom, 0.15, 1);
-    ctx.font = '600 13px Inter, sans-serif';
-    const maxW = Math.min(340, Math.max(140, (viewRight - viewLeft) * 0.55));
-    const words = state.chatLine.split(' ');
-    const lines = []; let cur = '';
-    for (const w of words) {
-      const t = cur ? cur + ' ' + w : w;
-      if (ctx.measureText(t).width > maxW - 24 && cur) { lines.push(cur); cur = w; } else cur = t;
-    }
-    if (cur) lines.push(cur);
-    const lh = 18, padX = 12, padY = 9;
-    const bw = Math.min(maxW, Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2);
-    const bh = lines.length * lh + padY * 2;
-    const bx = clamp(anchor.x, viewLeft + bw / 2 + 8, viewRight - bw / 2 - 8);
-    const by = anchor.y - 84;
-    ctx.fillStyle = 'rgba(13,17,23,0.92)';
-    ctx.strokeStyle = 'rgba(255,217,125,0.75)'; ctx.lineWidth = 2;
-    roundRect(bx - bw / 2, by - bh, bw, bh, 12); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bx - 7, by); ctx.lineTo(bx + 7, by); ctx.lineTo(bx, by + 9); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ffd97d'; ctx.textAlign = 'center';
-    lines.forEach((line, i) => ctx.fillText(line, bx, by - bh + padY + lh * i + 12));
-    ctx.globalAlpha = 1;
-  }
+  if (state.location === 'home') drawHomeAmbience();
 
   // particles (world-screen space)
   for (const pt of state.particles) {
@@ -2265,17 +2464,25 @@ function drawHomeFloor() {
     for (let x = 0; x < HOME_W; x++) {
       const s = isoToScreen(x + 0.5, y + 0.5);
       const alt = (x + y) % 2 === 0;
-      ctx.fillStyle = alt ? '#4a382b' : '#413024'; // cozy studio wood planks
+      ctx.fillStyle = alt ? '#523a2a' : '#493324'; // warm, lamp-lit studio planks
       diamond(s.x, s.y, TILE_W, TILE_H); ctx.fill();
       ctx.strokeStyle = 'rgba(255,230,200,0.05)'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
   // Cozy woven living-room rug
   const c = isoToScreen(4, 4.4);
-  ctx.fillStyle = '#4c3556';
+  ctx.fillStyle = '#6b3f3a';
   ctx.beginPath();
   ctx.moveTo(c.x, c.y - 46); ctx.lineTo(c.x + 92, c.y); ctx.lineTo(c.x, c.y + 46); ctx.lineTo(c.x - 92, c.y); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(196,181,253,0.28)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,196,132,0.38)'; ctx.lineWidth = 2; ctx.stroke();
+  // Woven rug stripes + a little fringe
+  ctx.strokeStyle = 'rgba(255,214,170,0.16)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(c.x - 58, c.y); ctx.lineTo(c.x + 58, c.y); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,214,170,0.35)'; ctx.lineWidth = 1.2;
+  for (let i = -4; i <= 4; i++) {
+    ctx.beginPath(); ctx.moveTo(c.x + i * 16 - 3, c.y + 45); ctx.lineTo(c.x + i * 16, c.y + 52); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(c.x + i * 16 + 3, c.y - 45); ctx.lineTo(c.x + i * 16, c.y - 52); ctx.stroke();
+  }
   // Front door mat + Robotaxi pickup pad
   const curb = isoToScreen(state.homeCurb.x, state.homeCurb.y);
   ctx.fillStyle = 'rgba(255,217,125,0.18)';
@@ -2521,6 +2728,74 @@ function drawCouch(o) {
   roundRect(s.x - 14, s.y - 24, 12, 9, 3); ctx.fill();
   ctx.fillStyle = '#c4b5fd';
   roundRect(s.x + 4, s.y - 24, 12, 9, 3); ctx.fill();
+  // Draped knitted throw over the left arm
+  ctx.fillStyle = '#b56b4b';
+  roundRect(s.x - 30, s.y - 25, 11, 19, 3); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,220,180,.35)'; ctx.lineWidth = 1;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(s.x - 28 + i * 3, s.y - 21); ctx.lineTo(s.x - 28 + i * 3, s.y - 8); ctx.stroke();
+  }
+  ctx.strokeStyle = '#8a4a32';
+  ctx.beginPath(); ctx.moveTo(s.x - 28, s.y - 6); ctx.lineTo(s.x - 28, s.y - 2); ctx.stroke();
+}
+function homeLampPos() {
+  return { x: state.homeCouch.x + 0.78, y: state.homeCouch.y + 0.42 };
+}
+function drawFloorLamp() {
+  const lp = homeLampPos();
+  const s = isoToScreen(lp.x, lp.y);
+  ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 5, 18, 7); ctx.fill();
+  ctx.fillStyle = '#3a2d24'; ellipse(s.x, s.y, 10, 4); ctx.fill();
+  ctx.strokeStyle = '#5b4636'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(s.x, s.y - 3); ctx.lineTo(s.x, s.y - 46); ctx.stroke();
+  const glow = ctx.createRadialGradient(s.x, s.y - 48, 2, s.x, s.y - 48, 42);
+  glow.addColorStop(0, 'rgba(255,210,140,0.55)');
+  glow.addColorStop(1, 'rgba(255,190,110,0)');
+  ctx.fillStyle = glow; ctx.fillRect(s.x - 44, s.y - 92, 88, 88);
+  ctx.fillStyle = '#e8a75f';
+  ctx.beginPath();
+  ctx.moveTo(s.x - 13, s.y - 56); ctx.lineTo(s.x + 13, s.y - 56);
+  ctx.lineTo(s.x + 9, s.y - 38); ctx.lineTo(s.x - 9, s.y - 38); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffe1ad';
+  ctx.beginPath(); ctx.ellipse(s.x, s.y - 38, 9, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+}
+function drawHomeAmbience() {
+  const t = performance.now() / 1000;
+  const lp = homeLampPos();
+  const ls = isoToScreen(lp.x, lp.y);
+  const pool = ctx.createRadialGradient(ls.x, ls.y - 20, 10, ls.x, ls.y - 20, 210);
+  pool.addColorStop(0, 'rgba(255,196,118,0.20)');
+  pool.addColorStop(0.45, 'rgba(255,176,94,0.10)');
+  pool.addColorStop(1, 'rgba(255,168,80,0)');
+  ctx.fillStyle = pool;
+  ctx.fillRect(ls.x - 220, ls.y - 240, 440, 440);
+  // String lights along the back edge, with a lazy sag.
+  const a = isoToScreen(0.55, 0.35), b = isoToScreen(7.45, 0.35);
+  const cx = (a.x + b.x) / 2, cy = Math.max(a.y, b.y) + 34;
+  ctx.strokeStyle = 'rgba(46,34,26,.85)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(cx, cy, b.x, b.y); ctx.stroke();
+  for (let i = 0; i <= 8; i++) {
+    const u = i / 8;
+    const x = (1 - u) * (1 - u) * a.x + 2 * (1 - u) * u * cx + u * u * b.x;
+    const y = (1 - u) * (1 - u) * a.y + 2 * (1 - u) * u * cy + u * u * b.y;
+    const flicker = 0.82 + 0.18 * Math.sin(t * 3 + i * 1.7);
+    ctx.strokeStyle = '#3a2d24'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 5); ctx.stroke();
+    ctx.fillStyle = `rgba(255,215,150,${0.85 * flicker})`;
+    ctx.beginPath(); ctx.arc(x, y + 7, 2.7, 0, Math.PI * 2); ctx.fill();
+    const halo = ctx.createRadialGradient(x, y + 7, 0, x, y + 7, 11);
+    halo.addColorStop(0, `rgba(255,210,140,${0.32 * flicker})`);
+    halo.addColorStop(1, 'rgba(255,200,120,0)');
+    ctx.fillStyle = halo; ctx.fillRect(x - 12, y - 5, 24, 24);
+  }
+  for (let i = 0; i < 8; i++) {
+    const px = ls.x - 90 + ((i * 47) % 180) + Math.sin(t * 0.7 + i) * 6;
+    const py = ls.y - 80 + ((i * 31) % 120) + Math.cos(t * 0.5 + i * 1.3) * 5;
+    ctx.globalAlpha = 0.22 + 0.16 * Math.sin(t * 1.3 + i);
+    ctx.fillStyle = '#ffe3b3';
+    ctx.beginPath(); ctx.arc(px, py, 1.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
 }
 function drawVacuum(v) {
   const s = isoToScreen(v.x, v.y);
@@ -2549,6 +2824,36 @@ function drawVacuum(v) {
   // label
   ctx.fillStyle = '#5e81ac'; ctx.font = '700 6px Inter'; ctx.textAlign = 'center';
   ctx.fillText('ROBBIE-9', s.x + bump, s.y + 1);
+}
+
+function drawLawnMower(m) {
+  const s = isoToScreen(m.x, m.y);
+  const t = performance.now() / 1000;
+  const bump = m.bumpT > 0 ? Math.sin(t * 40) * 1.2 : 0;
+  ctx.fillStyle = 'rgba(0,0,0,.32)'; ellipse(s.x, s.y + 5, 24, 8); ctx.fill();
+  // Wheels
+  ctx.fillStyle = '#17202a';
+  for (const [dx, dy] of [[-13,-3],[13,-3],[-12,7],[12,7]]) {
+    ctx.beginPath(); ctx.arc(s.x + dx + bump, s.y + dy, 4.2, 0, Math.PI * 2); ctx.fill();
+  }
+  // Body: municipal-green mower deck
+  ctx.fillStyle = '#2f6b3c';
+  roundRect(s.x - 17 + bump, s.y - 16, 34, 19, 6); ctx.fill();
+  ctx.fillStyle = '#3f8a4d';
+  roundRect(s.x - 12 + bump, s.y - 22, 24, 9, 4); ctx.fill();
+  // Spinning blade glint
+  ctx.save();
+  ctx.translate(s.x + bump, s.y + 1);
+  ctx.rotate(t * 18);
+  ctx.strokeStyle = 'rgba(220,255,220,.85)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(12, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(0, 5); ctx.stroke();
+  ctx.restore();
+  // Status light and label
+  ctx.fillStyle = m.bumpT > 0 ? '#f85149' : '#ffd97d';
+  ctx.beginPath(); ctx.arc(s.x + 8 + bump, s.y - 18, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d7f5dc'; ctx.font = '800 6px Inter'; ctx.textAlign = 'center';
+  ctx.fillText('TURF-BOT', s.x + bump, s.y - 25);
 }
 
 function drawJiggler(o) {
@@ -2984,6 +3289,8 @@ document.getElementById('btnStart').addEventListener('click', () => {
 document.getElementById('btnRetry').addEventListener('click', () => { AudioSys.sfx('click'); hideAllOverlays(); resetRun(); });
 document.getElementById('btnResume').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
 document.getElementById('btnPause').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
+document.getElementById('controlsToggle').addEventListener('click', () => toggleControls());
+document.getElementById('logHeader').addEventListener('click', () => toggleNotifications());
 document.getElementById('btnMute').addEventListener('click', (e) => {
   const m = AudioSys.toggleMute(); e.currentTarget.textContent = m ? '🔇' : '🔊';
 });
@@ -3055,6 +3362,8 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 
 /* ---------------- Boot ---------------- */
 WorkScreen.init();
+updateLogHeader();
+applyControlsCollapsed();
 updateViewport();
 buildOffice();
 buildHome();

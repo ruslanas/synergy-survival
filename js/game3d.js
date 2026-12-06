@@ -360,6 +360,22 @@ const Game3D = (() => {
     return g;
   }
 
+  function makeLawnMower() {
+    const g = new T.Group();
+    box(g, 0.78, 0.16, 0.58, 0x2f6b3c, 0, 0.16, 0);
+    box(g, 0.56, 0.2, 0.42, 0x3f8a4d, 0, 0.32, 0);
+    for (const [x, z] of [[-0.32,-0.24],[0.32,-0.24],[-0.32,0.24],[0.32,0.24]]) {
+      const wheel = cylinder(g, 0.09, 0.09, 0.07, 0x17202a, x, 0.09, z, 10);
+      wheel.rotation.z = Math.PI / 2;
+    }
+    const blade = box(g, 0.46, 0.02, 0.05, 0xd7f5dc, 0, 0.05, 0, { emissive: 0x7ee787, emissiveIntensity: 0.25 });
+    blade.rotation.y = 0.6;
+    const tag = makeLabel('TURF-BOT', '#7ee787', 256, 80, 0.6);
+    tag.position.set(0, 0.68, 0);
+    g.add(tag);
+    return g;
+  }
+
   /* ---------------- Static map construction ---------------- */
   function addFloor(root, w, h, colors, loc) {
     const geo = new T.BoxGeometry(0.98, 0.12, 0.98);
@@ -378,9 +394,20 @@ const Game3D = (() => {
       const curb = worldPos({ w, h }, state.officeCurb.x, state.officeCurb.y);
       box(root, 1.15, 0.035, 1.15, 0x6b5b2d, curb.x, 0.02, curb.z);
     } else if (loc === 'home') {
-      box(root, 2.8, 0.025, 1.6, 0x4c3556, 0, 0.015, 0.25);
+      box(root, 2.8, 0.025, 1.6, 0x6b3f3a, 0, 0.015, 0.25);
       const curb = worldPos({ w, h }, state.homeCurb.x, state.homeCurb.y);
       box(root, 1.15, 0.035, 1.15, 0x6b5b2d, curb.x, 0.02, curb.z);
+      // Warm floor lamp beside the couch + a knitted throw over the arm
+      const lp = worldPos({ w, h }, state.homeCouch.x + 0.78, state.homeCouch.y + 0.42);
+      cylinder(root, 0.12, 0.15, 0.06, 0x3a2d24, lp.x, 0.03, lp.z, 14);
+      cylinder(root, 0.025, 0.025, 0.95, 0x5b4636, lp.x, 0.5, lp.z, 8);
+      sphere(root, 0.2, 0xe8a75f, lp.x, 1.0, lp.z, { emissive: 0xff9a4a, emissiveIntensity: 0.65 });
+      const lampLight = new T.PointLight(0xffb46b, 1.5, 7, 2);
+      lampLight.position.set(lp.x, 1.15, lp.z);
+      root.add(lampLight);
+      const couch = worldPos({ w, h }, state.homeCouch.x, state.homeCouch.y);
+      const throwBlanket = box(root, 0.28, 0.05, 0.55, 0xb56b4b, couch.x - 0.43, 0.84, couch.z, { roughness: 1 });
+      throwBlanket.rotation.z = -0.12;
     } else if (loc === 'burger') {
       for (let x = 2; x <= 7; x++) {
         const p = worldPos({ w, h }, x, 2.2);
@@ -413,7 +440,7 @@ const Game3D = (() => {
     if (loc === 'commute') return buildCommute(root);
     const w = loc === 'home' ? HOME_W : loc === 'burger' ? BURGER_W : loc === 'park' ? PARK_W : GRID_W;
     const h = loc === 'home' ? HOME_H : loc === 'burger' ? BURGER_H : loc === 'park' ? PARK_H : GRID_H;
-    const floorColors = loc === 'home' ? [0x4a382b, 0x413024]
+    const floorColors = loc === 'home' ? [0x523a2a, 0x493324]
       : loc === 'burger' ? [0x6b4a35, 0x62432f]
       : loc === 'park' ? [0x3d7044, 0x38683f]
       : [0x2a3242, 0x262e3d];
@@ -470,10 +497,16 @@ const Game3D = (() => {
       const dash = box(root, 2, 0.025, 0.09, 0xffd97d, -36 + i * 4.2, 0.1, 0);
       dashes.push(dash);
     }
+    const buildings = [];
     for (let i = -8; i <= 8; i++) {
       const bh = 1.8 + (Math.abs(i * 37) % 5);
-      box(root, 1.4, bh, 1.1, 0x141d31, i * 3.2, bh / 2, -6.5 - (i % 3) * 0.5);
-      if (i % 2 === 0) box(root, 0.18, 0.18, 0.05, 0xffd97d, i * 3.2, bh * 0.65, -5.93);
+      const building = new T.Group();
+      building.position.set(i * 3.2, 0, -6.5 - (i % 3) * 0.5);
+      building.userData.baseX = i * 3.2;
+      box(building, 1.4, bh, 1.1, 0x141d31, 0, bh / 2, 0);
+      if (i % 2 === 0) box(building, 0.18, 0.18, 0.05, 0xffd97d, 0, bh * 0.65, 0.57);
+      root.add(building);
+      buildings.push(building);
     }
     const taxi = makeTaxi();
     taxi.position.set(0, 0.12, 0);
@@ -486,6 +519,7 @@ const Game3D = (() => {
     root.userData.taxi = taxi;
     root.userData.bike = bike;
     root.userData.dashes = dashes;
+    root.userData.buildings = buildings;
     return root;
   }
 
@@ -541,6 +575,12 @@ const Game3D = (() => {
       needed.add('vacuum');
       placeAt(obj, g, v.x, 0, v.y);
       obj.rotation.y += 0.04;
+    } else if (loc === 'park' && state.mower) {
+      const m = state.mower;
+      const obj = ensure('lawnMower', makeLawnMower);
+      needed.add('lawnMower');
+      placeAt(obj, g, m.x, 0, m.y);
+      obj.rotation.y = Math.sin(performance.now() / 700) * 0.08;
     }
 
     if (loc === 'office') {
@@ -608,6 +648,15 @@ const Game3D = (() => {
         const dash = currentStatic.userData.dashes[i];
         dash.position.x = ((i * 4.2 - c.roadOffset * 0.055 + 37.8) % 75.6) - 37.8;
       }
+      // Parallax skyline: distant buildings drift slower than the road.
+      if (currentStatic.userData.buildings) {
+        const span = 17 * 3.2;
+        const shift = c.roadOffset * 0.02;
+        for (const b of currentStatic.userData.buildings) {
+          const bx = b.userData.baseX - shift;
+          b.position.x = ((bx + span / 2) % span + span) % span - span / 2;
+        }
+      }
     }
   }
 
@@ -637,11 +686,17 @@ const Game3D = (() => {
         desired.set(0, dist, dist * 0.78);
         target.set(0, 0, 0);
       }
-      if (state.chatFocus > 0.05 && state.chatPartner) {
+      if (state.chatZoom > 0.001 && state.chatPartner) {
+        // Chat zoom should be a consistent proportion of the normal view
+        // (home and office use different default distances).
+        const e = clamp(state.chatZoom, 0, 1);
         const px = (state.player.x + state.chatPartner.x) / 2 - g.w / 2;
         const pz = (state.player.y + state.chatPartner.y) / 2 - g.h / 2;
-        target.set(px, 0.8, pz);
-        desired.set(px, view.mobile ? 7.5 : 9.5, pz + 6.5);
+        const base = view.mobile ? 10.5 : (loc === 'office' ? 15.5 : 12.5);
+        const chatTarget = new T.Vector3(px, 0.8, pz);
+        const chatDesired = new T.Vector3(px, base * 0.72, pz + base * 0.78 * 0.72);
+        target.lerpVectors(target, chatTarget, e);
+        desired.lerpVectors(desired, chatDesired, e);
       }
     }
     const blend = 1 - Math.pow(0.002, Math.max(0.001, dt));
