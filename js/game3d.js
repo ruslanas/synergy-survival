@@ -98,6 +98,73 @@ const Game3D = (() => {
     sprite.scale.set(scaleX, scaleY, 1);
     return sprite;
   }
+  function makeChatBubble(text) {
+    const font = '600 28px Inter, sans-serif';
+    const maxTextW = 540, lh = 38, padX = 28, padY = 20, tailH = 18, tailW = 14, margin = 8, r = 22;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = font;
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const next = cur ? cur + ' ' + w : w;
+      if (cur && measure.measureText(next).width > maxTextW) {
+        lines.push(cur);
+        cur = w;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) lines.push(cur);
+    if (!lines.length) lines.push('');
+    const textW = Math.max(140, ...lines.map(l => measure.measureText(l).width));
+    const bw = Math.ceil(textW + padX * 2);
+    const bh = Math.ceil(lines.length * lh + padY * 2);
+    const cw = bw + margin * 2;
+    const ch = bh + tailH + margin * 2;
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const x = c.getContext('2d');
+    const bx = margin, by = margin;
+    const rr = Math.min(r, bw / 2, bh / 2);
+    x.beginPath();
+    x.moveTo(bx + rr, by);
+    x.lineTo(bx + bw - rr, by);
+    x.quadraticCurveTo(bx + bw, by, bx + bw, by + rr);
+    x.lineTo(bx + bw, by + bh - rr);
+    x.quadraticCurveTo(bx + bw, by + bh, bx + bw - rr, by + bh);
+    x.lineTo(cw / 2 + tailW, by + bh);
+    x.lineTo(cw / 2, by + bh + tailH);
+    x.lineTo(cw / 2 - tailW, by + bh);
+    x.lineTo(bx + rr, by + bh);
+    x.quadraticCurveTo(bx, by + bh, bx, by + bh - rr);
+    x.lineTo(bx, by + rr);
+    x.quadraticCurveTo(bx, by, bx + rr, by);
+    x.closePath();
+    x.fillStyle = 'rgba(13,17,23,0.94)';
+    x.fill();
+    x.strokeStyle = 'rgba(255,217,125,0.82)';
+    x.lineWidth = 4;
+    x.lineJoin = 'round';
+    x.stroke();
+    x.font = font;
+    x.fillStyle = '#ffd97d';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    for (let i = 0; i < lines.length; i++) {
+      x.fillText(lines[i], cw / 2, by + padY + lh * (i + 0.5));
+    }
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    tex.minFilter = T.LinearFilter;
+    tex.magFilter = T.LinearFilter;
+    const sprite = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    const unitsPerPx = 1 / 160;
+    sprite.scale.set(cw * unitsPerPx, ch * unitsPerPx, 1);
+    sprite.center.set(0.5, 0);
+    sprite.renderOrder = 25;
+    return sprite;
+  }
   function worldPos(g, x, y) {
     return new T.Vector3(x - g.w / 2, 0, y - g.h / 2);
   }
@@ -601,15 +668,16 @@ const Game3D = (() => {
       let bubble = entities.get(key);
       if (!bubble || bubble.userData.line !== state.chatLine) {
         if (bubble) { dynamicRoot.remove(bubble); disposeObject(bubble); entities.delete(key); }
-        bubble = makeSign(state.chatLine, 'rgba(13,17,23,.94)', '#ffd97d', 4.8, 1.0);
+        bubble = makeChatBubble(state.chatLine);
         bubble.userData.line = state.chatLine;
         entities.set(key, bubble);
         dynamicRoot.add(bubble);
       }
       needed.add(key);
+      bubble.material.opacity = clamp(state.chatZoom, 0, 1);
       const px = (state.player.x + state.chatPartner.x) / 2;
       const py = (state.player.y + state.chatPartner.y) / 2;
-      placeAt(bubble, g, px, 2.15, py);
+      placeAt(bubble, g, px, 1.85, py);
     }
 
     for (const [key, obj] of entities) {
