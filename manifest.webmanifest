@@ -1,7 +1,7 @@
 {
   "name": "Synergy Survival",
   "short_name": "Synergy",
-  "description": "An isometric office survival satire — telecommute from home, hail a SYNTH-Cab Robotaxi, and survive 5 workdays.",
+  "description": "A first-person office survival satire — telecommute from home, hail a SYNTH-Cab Robotaxi, and survive 5 workdays.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

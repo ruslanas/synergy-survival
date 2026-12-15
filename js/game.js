@@ -1,6 +1,6 @@
 'use strict';
 /* =========================================================================
-   SYNERGY SURVIVAL — an isometric office survival satire
+   SYNERGY SURVIVAL — a first-person office survival satire
    You are a middle-manager-tier "Synergy Associate" at OmniCorp Dynamics.
    An AI called SYNTH-E has been installed to "help". Survive 5 days.
    ========================================================================= */
@@ -536,7 +536,7 @@ const ENDING_FLAVOR_REPLACED = 'They used your badge photo for the SYNTH-E avata
 const WorkScreen = {
   el: null, bodyEl: null, fileEl: null, syncEl: null, statusEl: null, cellEl: null, progressEl: null,
   active: false, timer: 0, dur: 0, doc: null, hideAt: 0, statusTick: 0,
-  desk: null, locked: false, awayRadius: 1.55,
+  desk: null, locked: false, awayRadius: 1.55, toolButtons: null,
   collapsed: (() => { try { return localStorage.getItem('synergy_windows_collapsed') === '1'; } catch (e) { return false; } })(),
   init() {
     if (this.el) return; // already wired
@@ -550,6 +550,15 @@ const WorkScreen = {
     this.progressEl = document.getElementById('wsProgress');
     const collapseBtn = document.getElementById('wsCollapse');
     if (collapseBtn) collapseBtn.addEventListener('click', e => { e.stopPropagation(); this.toggleCollapse(); });
+    this.toolButtons = Array.from(document.querySelectorAll('#wsTools button[data-tool], #toolDock button[data-tool]'));
+    for (const btn of this.toolButtons) {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!this.locked) this.switchTool(btn.dataset.tool);
+      });
+    }
+    const standBtn = document.getElementById('toolStand');
+    if (standBtn) standBtn.addEventListener('click', e => { e.stopPropagation(); standUp(); });
     this.applyCollapse();
   },
   applyCollapse() {
@@ -566,6 +575,21 @@ const WorkScreen = {
     try { localStorage.setItem('synergy_windows_collapsed', this.collapsed ? '1' : '0'); } catch (e) {}
     this.applyCollapse();
   },
+  switchTool(kind) {
+    if (this.locked) return;
+    const choices = WORK_SCREENS.filter(d => d.kind === kind);
+    if (!choices.length) return;
+    const doc = choices[(Math.random() * choices.length) | 0];
+    this.show(doc, this.desk || state.seatDesk || null);
+  },
+  renderTools() {
+    if (!this.toolButtons) return;
+    for (const btn of this.toolButtons) {
+      const active = !!this.doc && btn.dataset.tool === this.doc.kind;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  },
   show(doc, desk = null) {
     if (!this.el) this.init();
     if (!this.el) return;
@@ -576,6 +600,7 @@ const WorkScreen = {
     clearTimeout(this.hideAt);
     this.el.classList.remove('locked');
     this.applyCollapse();
+    this.renderTools();
     this.fileEl.textContent = doc.file;
     this.syncEl.textContent = '✓ SYNCED · LOCAL ONLY';
     this.progressEl.style.width = '0%';
@@ -752,7 +777,10 @@ const WorkScreen = {
       const n = 1 + Math.floor(this.timer * 1.7) % 5;
       this.cellEl.textContent = `Reading ${n} of 5…`;
     }
-    if (this.timer >= this.dur) this.hide();
+    if (this.timer >= this.dur) {
+      const seatedHere = state.seated && state.seatDesk === this.desk;
+      if (!seatedHere) this.hide();
+    }
   },
   hide() {
     if (!this.active) return;
@@ -769,6 +797,32 @@ const WorkScreen = {
   },
 };
 
+function clearSeating() {
+  state.seated = false;
+  state.seatDesk = null;
+  if (document.body && document.body.classList) document.body.classList.remove('seated');
+}
+function sitAtDesk(desk) {
+  if (!desk) return;
+  const chair = chairSideOf(desk);
+  state.seated = true;
+  state.seatDesk = desk;
+  state.player.x = chair.x;
+  state.player.y = chair.y;
+  state.player.moving = false;
+  state.player.bob = 0;
+  state.player.yaw = 0;
+  state.player.pitch = -0.16;
+  state.tapTarget = null;
+  if (document.body && document.body.classList) document.body.classList.add('seated');
+  releasePointerLook();
+}
+function standUp() {
+  if (!state.seated) return;
+  clearSeating();
+  state.player.pitch = 0;
+}
+
 const state = {
   screen: 'title',          // title | playing | review | paused | end
   location: 'office',       // home | office | commute
@@ -784,7 +838,9 @@ const state = {
   taxiRides: 0,
   coffeeCups: 0,
   quotasMet: 0,
-  player: { x: 6.5, y: 6.5, speed: 4.2, moving: false, bob: 0 },
+  player: { x: 6.5, y: 6.5, speed: 4.2, moving: false, bob: 0, yaw: 0, pitch: 0 },
+  seated: false,
+  seatDesk: null,
   obstacles: [],
   homeObstacles: [],
   desks: [],
@@ -886,6 +942,8 @@ function buildHome() {
     { x: state.homeBike.x, y: state.homeBike.y, hw: 0.48, hh: 0.26, solid: 'bikeRack' },
     { x: state.homeParkBike.x, y: state.homeParkBike.y, hw: 0.48, hh: 0.26, solid: 'parkBikeRack' },
     { x: 7.0, y: 0.9, hw: 0.22, hh: 0.22, plant: true },
+    { x: 3.15, y: 0.92, hw: 0.5, hh: 0.17, solid: 'bookshelf' },
+    { x: 5.0, y: 0.85, hw: 0.26, hh: 0.22, solid: 'catBed' },
   ];
 }
 
@@ -1048,6 +1106,8 @@ function startDay(day, fresh = false) {
   state.quota = 3 + day;               // Day1:4 ... Day5:8
   state.tasksDone = 0;
   state.player.x = 4; state.player.y = 4.6; state.player.moving = false; state.player.bob = 0;
+  state.player.yaw = 0; state.player.pitch = 0; // face the home desk
+  clearSeating();
   state.printerCooldown = 0;
   state.coolerCooldown = 0;
   state.napCooldown = 0;
@@ -1084,6 +1144,8 @@ function startDay(day, fresh = false) {
 }
 function startCommute(to) {
   clearKeys();
+  releasePointerLook();
+  clearSeating();
   const from = state.location;
   state.location = 'commute';
   state.taxiRides++;
@@ -1106,6 +1168,8 @@ function startCommute(to) {
 function startBikeRide(to, delivery = false) {
   if (state.location === 'commute') return;
   clearKeys();
+  releasePointerLook();
+  clearSeating();
   const from = state.location;
   state.location = 'commute';
   state.particles.length = 0; state.floaters.length = 0;
@@ -1145,14 +1209,20 @@ function arriveAt(dest) {
   state.particles.length = 0; state.floaters.length = 0;
   if (dest === 'office') {
     state.player.x = 1.3; state.player.y = 6.5;
+    state.player.yaw = -Math.PI / 2; // face into the cubicle farm
   } else if (dest === 'burger') {
     state.player.x = 4.5; state.player.y = 6.2;
+    state.player.yaw = 0; // face the counter
   } else if (dest === 'park') {
     state.player.x = 5.0; state.player.y = 7.9;
+    state.player.yaw = 0;
   } else {
     state.player.x = 4; state.player.y = 6.5;
+    state.player.yaw = 0; // face the home desk
   }
+  state.player.pitch = 0;
   state.player.moving = false;
+  clearSeating();
   AudioSys.sfx(wasBike ? 'bike' : 'taxiArrive');
   const s = isoToScreen(state.player.x, state.player.y);
   burst(s.x, s.y - 20, wasBike ? '#f0a832' : '#58a6ff', 12);
@@ -1183,6 +1253,8 @@ function arriveAt(dest) {
 }
 function endOfDay() {
   clearKeys();
+  releasePointerLook();
+  clearSeating();
   WorkScreen.hide();
   state.screen = 'review';
   showHUD(false);
@@ -1214,6 +1286,8 @@ function row(k, v) { return `<div class="review-row"><span>${k}</span><b>${v}</b
 
 function endRun(kind) { // 'fired' | 'replaced' | 'win'
   clearKeys();
+  releasePointerLook();
+  clearSeating();
   WorkScreen.hide();
   state.screen = 'end'; showHUD(false); hideAllOverlays();
   const t = document.getElementById('endTitle'), s = document.getElementById('endSub'), f = document.getElementById('endFlavor');
@@ -1313,11 +1387,34 @@ function burst(x, y, color, n = 10) {
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-/* ---------------- Input (Keyboard + Touch) ---------------- */
+/* ---------------- Input (Keyboard + Mouse-look + Touch) ---------------- */
 const keys = {};
 const touchInput = { active: false, pointerId: null, mx: 0, my: 0 };
+const lookInput = { touchId: null, lastX: 0, lastY: 0 };
+const FPV_LOOK_SENSITIVITY = 0.0022;
 let controlsCollapsed = false;
 try { controlsCollapsed = localStorage.getItem('synergy_controls_collapsed') === '1'; } catch (e) {}
+function isFirstPerson() { return !!(window.Game3D && Game3D.enabled); }
+function rotateFirstPerson(dx, dy) {
+  const p = state.player;
+  const next = p.yaw - dx * FPV_LOOK_SENSITIVITY;
+  p.yaw = ((next + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  p.pitch = clamp(p.pitch - dy * FPV_LOOK_SENSITIVITY, -1.18, 1.18);
+}
+function releasePointerLook() {
+  lookInput.touchId = null;
+  if (document.pointerLockElement && document.exitPointerLock) {
+    try { document.exitPointerLock(); } catch (e) {}
+  }
+  updateLookHint();
+}
+function updateLookHint() {
+  const el = document.getElementById('lookHint');
+  if (!el) return;
+  const show = state.screen === 'playing' && isFirstPerson() && !view.touch &&
+    !state.seated && state.location !== 'commute' && document.pointerLockElement !== canvas;
+  el.classList.toggle('show', show);
+}
 function applyControlsCollapsed() {
   if (document.body && document.body.classList) document.body.classList.toggle('controls-collapsed', controlsCollapsed);
   const btn = document.getElementById('controlsToggle');
@@ -1338,6 +1435,7 @@ function resetStickVisual() {
 function clearKeys() {
   for (const k in keys) keys[k] = false;
   touchInput.active = false; touchInput.pointerId = null; touchInput.mx = 0; touchInput.my = 0;
+  lookInput.touchId = null;
   state.tapTarget = null;
   resetStickVisual();
 }
@@ -1356,6 +1454,7 @@ window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 window.addEventListener('blur', () => { clearKeys(); WorkScreen.lock(); });
 window.addEventListener('resize', updateViewport);
 window.addEventListener('orientationchange', updateViewport);
+document.addEventListener('pointerlockchange', updateLookHint);
 window.addEventListener('pointerdown', e => {
   AudioSys.unlock();
   if (e.pointerType === 'touch') enableTouchMode();
@@ -1416,7 +1515,7 @@ if (promptBarEl) {
   });
 }
 
-// Tap-to-walk (and tap-to-react during Robotaxi commute) on canvas
+// First-person mouse/touch look + legacy 2D tap-to-walk
 canvas.addEventListener('pointerdown', e => {
   AudioSys.unlock();
   if (e.pointerType === 'touch') enableTouchMode();
@@ -1425,9 +1524,21 @@ canvas.addEventListener('pointerdown', e => {
     if (state.nearTarget && state.nearTarget.type === 'commuteEvent') tryInteract();
     return;
   }
-  if (window.Game3D && Game3D.enabled) {
-    const hit = Game3D.screenToGround(e.clientX, e.clientY);
-    if (hit) state.tapTarget = { x: hit.ix, y: hit.iy, autoInteract: true };
+  if (isFirstPerson()) {
+    e.preventDefault();
+    if (e.pointerType === 'touch') {
+      lookInput.touchId = e.pointerId;
+      lookInput.lastX = e.clientX; lookInput.lastY = e.clientY;
+      if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    } else if (document.pointerLockElement === canvas) {
+      if (state.nearTarget && state.chatFocus <= 0.2) tryInteract();
+    } else if (canvas.requestPointerLock) {
+      try {
+        const lockResult = canvas.requestPointerLock();
+        if (lockResult && lockResult.catch) lockResult.catch(() => updateLookHint());
+      } catch (_) {}
+      updateLookHint();
+    }
     return;
   }
   const { ix, iy } = screenToIso(e.clientX, e.clientY);
@@ -1438,6 +1549,24 @@ canvas.addEventListener('pointerdown', e => {
     autoInteract: true,
   };
 });
+canvas.addEventListener('pointermove', e => {
+  if (!isFirstPerson() || e.pointerType !== 'touch' || e.pointerId !== lookInput.touchId) return;
+  e.preventDefault();
+  rotateFirstPerson((e.clientX - lookInput.lastX) * 1.35, (e.clientY - lookInput.lastY) * 1.35);
+  lookInput.lastX = e.clientX; lookInput.lastY = e.clientY;
+});
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== canvas || !isFirstPerson()) return;
+  rotateFirstPerson(e.movementX || 0, e.movementY || 0);
+});
+const endLookTouch = e => {
+  if (e.pointerId !== lookInput.touchId) return;
+  lookInput.touchId = null;
+};
+canvas.addEventListener('pointerup', endLookTouch);
+canvas.addEventListener('pointercancel', endLookTouch);
+canvas.addEventListener('lostpointercapture', endLookTouch);
+canvas.addEventListener('contextmenu', e => { if (isFirstPerson()) e.preventDefault(); });
 
 function updateTouchActionUI() {
   const btn = document.getElementById('touchAction');
@@ -1445,9 +1574,16 @@ function updateTouchActionUI() {
   const labelEl = document.getElementById('touchActLabel');
   if (!btn || !iconEl || !labelEl) return;
   const t = state.nearTarget;
+  if (state.seated && !t) {
+    iconEl.textContent = '🪑';
+    labelEl.textContent = 'STAND';
+    if (btn.classList) btn.classList.add('ready');
+    return;
+  }
   const map = {
     task: ['💻', 'WORK', true],
     homeTask: ['💻', 'WFH', true],
+    sitDesk: ['🪑', 'SIT', true],
     coffee: ['☕', 'COFFEE', true],
     homeEspresso: ['☕', 'BREW', true],
     printer: ['🖨️', 'BRIBE', true],
@@ -1489,8 +1625,8 @@ function updateTouchActionUI() {
 }
 
 function togglePause() {
-  if (state.screen === 'playing') { clearKeys(); WorkScreen.hide(); state.screen = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); showHUD(false); }
-  else if (state.screen === 'paused') { clearKeys(); state.screen = 'playing'; document.getElementById('pauseScreen').classList.add('hidden'); showHUD(true); }
+  if (state.screen === 'playing') { clearKeys(); releasePointerLook(); WorkScreen.hide(); state.screen = 'paused'; document.getElementById('pauseScreen').classList.remove('hidden'); showHUD(false); }
+  else if (state.screen === 'paused') { clearKeys(); state.screen = 'playing'; document.getElementById('pauseScreen').classList.add('hidden'); showHUD(true); updateLookHint(); }
 }
 
 /* ---------------- Interactions ---------------- */
@@ -1504,11 +1640,16 @@ function nearestInteractable() {
   }
   const p = state.player; let best = null, bestD = 1.35;
   if (state.location === 'home') {
-    // Home Desk (telecommuting)
-    if (state.homeDesk.hasTask) {
+    // Home Desk (telecommuting / sit down)
+    {
       const c = chairSideOf(state.homeDesk);
-      const d = Math.hypot(p.x - c.x, p.y - c.y);
-      if (d < bestD) { bestD = d; best = { type: 'homeTask', label: 'Telecommute task (+2 security, +3% AI)' }; }
+      const deskD = Math.hypot(p.x - c.x, p.y - c.y);
+      if (deskD < bestD) {
+        bestD = deskD;
+        best = state.homeDesk.hasTask
+          ? { type: 'homeTask', label: 'Telecommute task (+2 security, +3% AI)' }
+          : { type: 'sitDesk', ref: state.homeDesk, label: 'Sit at home desk · open work tools' };
+      }
     }
     // Home Espresso
     let d = Math.hypot(p.x - state.homeEspresso.x, p.y - state.homeEspresso.y);
@@ -1583,6 +1724,13 @@ function nearestInteractable() {
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < bestD) { bestD = d; best = { type: 'task', ref: t, label: 'Do task (meeting-free zone)' }; }
   }
+  // Empty desks can still be used as a place to sit and open the tools.
+  for (const desk of state.desks) {
+    if (state.tasks.some(t => t.desk === desk)) continue;
+    const c = chairSideOf(desk);
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < bestD) { bestD = d; best = { type: 'sitDesk', ref: desk, label: 'Sit at workstation · open work tools' }; }
+  }
   // Coffee
   let d = Math.hypot(p.x - state.coffeeMaker.x, p.y - state.coffeeMaker.y);
   if (d < bestD) { bestD = d; best = { type: 'coffee', label: 'Drink coffee (+40 energy)' }; }
@@ -1617,6 +1765,7 @@ function nearestInteractable() {
 }
 
 function tryInteract() {
+  if (state.seated && (!state.nearTarget || state.nearTarget.type === 'sitDesk')) { standUp(); return; }
   const t = state.nearTarget; if (!t) return;
   const p = state.player;
   switch (t.type) {
@@ -1630,6 +1779,7 @@ function tryInteract() {
     case 'homeTask': {
       const hd = state.homeDesk;
       if (!hd.hasTask) break;
+      if (!state.seated) sitAtDesk(hd);
       WorkScreen.show(WORK_SCREENS[(Math.random() * WORK_SCREENS.length) | 0], hd);
       if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need espresso!', '#f85149'); AudioSys.sfx('buzz'); break; }
       state.energy = clamp(state.energy - 12, 0, 100);
@@ -1759,8 +1909,15 @@ function tryInteract() {
     case 'taxiWait':
       floater(p.x, p.y - 0.5, 'SYNTH-Cab rebooting LiDAR…', '#8b949e'); AudioSys.sfx('buzz');
       break;
+    case 'sitDesk': {
+      const desk = t.ref;
+      if (!state.seated) sitAtDesk(desk);
+      WorkScreen.show(WORK_SCREENS[(Math.random() * WORK_SCREENS.length) | 0], desk);
+      break;
+    }
     case 'task': {
       const task = t.ref;
+      if (!state.seated) sitAtDesk(task.desk);
       WorkScreen.show(WORK_SCREENS[(Math.random() * WORK_SCREENS.length) | 0], task.desk);
       if (state.energy < 12) { floater(p.x, p.y - 0.5, 'Too tired… need coffee!', '#f85149'); AudioSys.sfx('buzz'); break; }
       state.energy = clamp(state.energy - 12, 0, 100);
@@ -1900,37 +2057,61 @@ function update(dt) {
     }
   } else {
     // --- movement (keyboard + virtual joystick + tap-to-walk) ---
-    let mx = 0, my = 0;
+    const fpv = isFirstPerson();
+    let mx = 0, my = 0, fpvForward = 0, fpvStrafe = 0;
+    const anyMoveKey = keys['w'] || keys['arrowup'] || keys['s'] || keys['arrowdown'] ||
+      keys['a'] || keys['arrowleft'] || keys['d'] || keys['arrowright'];
     const chatting = state.chatFocus > 0.4;
+    if (state.seated && (anyMoveKey || touchInput.active)) standUp();
     if (!chatting) {
-      if (keys['w'] || keys['arrowup']) my -= 1;
-      if (keys['s'] || keys['arrowdown']) my += 1;
-      if (keys['a'] || keys['arrowleft']) mx -= 1;
-      if (keys['d'] || keys['arrowright']) mx += 1;
-      if (touchInput.active) { mx += touchInput.mx; my += touchInput.my; }
+      if (fpv) {
+        if (keys['w'] || keys['arrowup']) fpvForward += 1;
+        if (keys['s'] || keys['arrowdown']) fpvForward -= 1;
+        if (keys['a'] || keys['arrowleft']) fpvStrafe -= 1;
+        if (keys['d'] || keys['arrowright']) fpvStrafe += 1;
+        if (touchInput.active) {
+          fpvForward += -touchInput.my;
+          fpvStrafe += touchInput.mx;
+        }
+      } else {
+        if (keys['w'] || keys['arrowup']) my -= 1;
+        if (keys['s'] || keys['arrowdown']) my += 1;
+        if (keys['a'] || keys['arrowleft']) mx -= 1;
+        if (keys['d'] || keys['arrowright']) mx += 1;
+        if (touchInput.active) { mx += touchInput.mx; my += touchInput.my; }
+      }
     } else if (state.chatFocus > 0.2) {
       // Tapping movement during a chat dismisses it early (no penalty)
-      if (keys['w'] || keys['arrowup'] || keys['s'] || keys['arrowdown'] || keys['a'] || keys['arrowleft'] || keys['d'] || keys['arrowright'] || touchInput.active) {
-        state.chatFocus = Math.min(state.chatFocus, 0.2);
-      }
+      if (anyMoveKey || touchInput.active) state.chatFocus = Math.min(state.chatFocus, 0.2);
     }
-    const inputMag = Math.hypot(mx, my);
     const speed = p.speed * (state.energy < 20 ? 0.62 : 1);
     const g = activeGrid();
-    if (inputMag > 0.08) {
+    if (fpv) state.tapTarget = null;
+    const inputMag = fpv ? Math.hypot(fpvStrafe, fpvForward) : Math.hypot(mx, my);
+    if (state.seated) p.moving = false;
+    else if (inputMag > 0.08) {
       state.tapTarget = null;
       const throttle = Math.min(1, inputMag);
-      const sx = mx / inputMag, sy = my / inputMag;
-      // Convert screen intent to iso grid delta:
-      // Screen right (+sx) -> grid (+1,-1)/√2; Screen down (+sy) -> grid (+1,+1)/√2.
-      let gx = (sx + sy) * 0.7071, gy = (sy - sx) * 0.7071;
-      const len = Math.hypot(gx, gy);
+      let gx, gy;
+      if (fpv) {
+        const f = fpvForward / inputMag, s = fpvStrafe / inputMag;
+        // Camera-relative movement on the grid. Yaw 0 faces north (−y).
+        gx = -Math.sin(p.yaw) * f + Math.cos(p.yaw) * s;
+        gy = -Math.cos(p.yaw) * f - Math.sin(p.yaw) * s;
+      } else {
+        const sx = mx / inputMag, sy = my / inputMag;
+        // Convert screen intent to iso grid delta:
+        // Screen right (+sx) -> grid (+1,-1)/√2; Screen down (+sy) -> grid (+1,+1)/√2.
+        gx = (sx + sy) * 0.7071;
+        gy = (sy - sx) * 0.7071;
+      }
+      const len = Math.hypot(gx, gy) || 1;
       gx /= len; gy /= len;
       let nx = p.x + gx * speed * throttle * dt, ny = p.y + gy * speed * throttle * dt;
       ({ nx, ny } = collide(p.x, p.y, nx, ny, 0.32));
       p.x = clamp(nx, 0.6, g.w - 0.6); p.y = clamp(ny, 0.6, g.h - 0.6);
       p.moving = true; p.bob += dt * 11 * throttle;
-    } else if (state.tapTarget) {
+    } else if (!fpv && state.tapTarget) {
       const dx = state.tapTarget.x - p.x, dy = state.tapTarget.y - p.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 0.25) {
@@ -2170,6 +2351,7 @@ function update(dt) {
   state.nearTarget = nearestInteractable();
   const promptEl = document.getElementById('prompt');
   if (state.nearTarget) { promptEl.style.display = 'block'; document.getElementById('promptText').textContent = state.nearTarget.label; }
+  else if (state.seated) { promptEl.style.display = 'block'; document.getElementById('promptText').textContent = 'Stand up · WASD / E'; }
   else promptEl.style.display = 'none';
   updateTouchActionUI();
 
@@ -2273,6 +2455,9 @@ function renderChatBubble() {
 
 /* ---------------- Rendering ---------------- */
 function render() {
+  const crosshair = document.getElementById('crosshair');
+  if (crosshair) crosshair.classList.toggle('active', isFirstPerson() && state.screen === 'playing' && !state.seated);
+  updateLookHint();
   renderChatBubble();
   if (window.Game3D && Game3D.enabled) {
     Game3D.render();
@@ -2295,7 +2480,7 @@ function render() {
   } else if (state.location === 'park') {
     bg.addColorStop(0, '#1d3a2a'); bg.addColorStop(1, '#0b140e');
   } else {
-    bg.addColorStop(0, '#1c2330'); bg.addColorStop(1, '#10141b');
+    bg.addColorStop(0, '#f5f7fa'); bg.addColorStop(1, '#dbe2ea');
   }
   ctx.fillStyle = bg; ctx.fillRect(0, 0, view.cw, view.ch);
 
@@ -2351,7 +2536,10 @@ function render() {
       else if (o.solid === 'jiggler') drawables.push({ depth: o.x + o.y, draw: () => drawJiggler(o) });
       else if (o.solid === 'bikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'BURGER A') });
       else if (o.solid === 'parkBikeRack') drawables.push({ depth: o.x + o.y, draw: () => drawBikeRack(o.x, o.y, 'PARK') });
+      else if (o.solid === 'bookshelf') drawables.push({ depth: o.x + o.y, draw: () => drawBookshelf(o) });
+      else if (o.solid === 'catBed') drawables.push({ depth: o.x + o.y, draw: () => drawCatBed(o) });
     }
+    drawables.push({ depth: homeAcousticPanels().x + homeAcousticPanels().y + 0.01, draw: () => drawAcousticPanels() });
     if (state.homeDesk.hasTask) drawables.push({ depth: state.homeDesk.x + state.homeDesk.y + 0.01, draw: () => drawTaskMarker(state.homeDesk) });
     const lamp = homeLampPos();
     drawables.push({ depth: lamp.x + lamp.y + 0.01, draw: drawFloorLamp });
@@ -2441,23 +2629,23 @@ function drawFloor() {
     for (let x = 0; x < GRID_W; x++) {
       const s = isoToScreen(x + 0.5, y + 0.5);
       const alt = (x + y) % 2 === 0;
-      const carpet = '#2a3242', carpet2 = '#262e3d';
+      const carpet = '#f0f2f4', carpet2 = '#e6eaee';
       ctx.fillStyle = alt ? carpet : carpet2;
       diamond(s.x, s.y, TILE_W, TILE_H); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = 'rgba(30,40,50,0.08)'; ctx.lineWidth = 1; ctx.stroke();
     }
   }
   // Accent rug in the middle
   const c = isoToScreen(6.5, 6.5);
-  ctx.fillStyle = '#31404f';
+  ctx.fillStyle = '#aebfce';
   ctx.beginPath();
   ctx.moveTo(c.x, c.y - 66); ctx.lineTo(c.x + 128, c.y); ctx.lineTo(c.x, c.y + 66); ctx.lineTo(c.x - 128, c.y); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,217,125,0.14)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = 'rgba(217,223,229,0.9)'; ctx.lineWidth = 4; ctx.stroke();
   // Office Robotaxi pickup bay highlight
   const curb = isoToScreen(state.officeCurb.x, state.officeCurb.y);
-  ctx.fillStyle = 'rgba(255,217,125,0.16)';
+  ctx.fillStyle = 'rgba(143,179,217,0.24)';
   diamond(curb.x, curb.y, TILE_W * 1.05, TILE_H * 1.05); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,217,125,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.strokeStyle = 'rgba(77,126,173,0.65)'; ctx.lineWidth = 1.5; ctx.stroke();
 }
 function drawHomeFloor() {
   for (let y = 0; y < HOME_H; y++) {
@@ -2488,6 +2676,13 @@ function drawHomeFloor() {
   ctx.fillStyle = 'rgba(255,217,125,0.18)';
   diamond(curb.x, curb.y, TILE_W * 1.1, TILE_H * 1.1); ctx.fill();
   ctx.strokeStyle = 'rgba(255,217,125,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
+  // Coir welcome mat just inside the door
+  const mat = isoToScreen(4, 6.75);
+  ctx.fillStyle = '#46352a';
+  diamond(mat.x, mat.y, TILE_W * 0.78, TILE_H * 0.78); ctx.fill();
+  ctx.strokeStyle = '#c9a86a'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#dcc794'; ctx.font = '700 7px Inter'; ctx.textAlign = 'center';
+  ctx.fillText('WELCOME', mat.x, mat.y + 2);
 }
 function drawBurgerFloor() {
   for (let y = 0; y < BURGER_H; y++) {
@@ -2617,11 +2812,11 @@ function diamond(x, y, w, h) {
 function drawZoneLabels() {
   ctx.font = '800 9px Inter'; ctx.textAlign = 'center';
   const zones = [
-    { p: isoToScreen(1.1, 2.4), t: 'BREAK\nNOOK', c: '#8b5cf6' },
-    { p: isoToScreen(11.6, 2.4), t: 'PRINTER\nOF DOOM', c: '#58a6ff' },
-    { p: isoToScreen(6.5, 12.4), t: 'GOSSIP\nWELL', c: '#3fb950' },
-    { p: isoToScreen(1.0, 6.5), t: 'SYNTH-CAB\nCURB', c: '#ffd97d' },
-    { p: isoToScreen(1.9, 8.3), t: 'BURGER A\nBIKES', c: '#ffb454' },
+    { p: isoToScreen(1.1, 2.4), t: 'BREAK\nNOOK', c: '#6d28d9' },
+    { p: isoToScreen(11.6, 2.4), t: 'PRINTER\nOF DOOM', c: '#1f6feb' },
+    { p: isoToScreen(6.5, 12.4), t: 'GOSSIP\nWELL', c: '#18794e' },
+    { p: isoToScreen(1.0, 6.5), t: 'SYNTH-CAB\nCURB', c: '#9a6700' },
+    { p: isoToScreen(1.9, 8.3), t: 'BURGER A\nBIKES', c: '#b45309' },
   ];
   ctx.globalAlpha = 0.75;
   for (const z of zones) {
@@ -2640,6 +2835,8 @@ function drawHomeZoneLabels() {
     { p: isoToScreen(4, 7.6), t: 'SYNTH-CAB\nPICKUP', c: '#ffd97d' },
     { p: isoToScreen(1.2, 7.7), t: 'ROBBIE\u20199S DOCK', c: '#88c0d0' },
     { p: isoToScreen(5.7, 7.9), t: 'BURGER A\nBIKES', c: '#ffb454' },
+    { p: isoToScreen(3.15, 1.6), t: 'DO NOT\nREAD', c: '#d19a66' },
+    { p: isoToScreen(5.0, 1.55), t: 'CAT', c: '#f9a8d4' },
   ];
   ctx.globalAlpha = 0.8;
   for (const z of zones) {
@@ -2740,6 +2937,71 @@ function drawCouch(o) {
 }
 function homeLampPos() {
   return { x: state.homeCouch.x + 0.78, y: state.homeCouch.y + 0.42 };
+}
+function homeAcousticPanels() {
+  return { x: 4, y: 1.5 };
+}
+function drawBookshelf(o) {
+  const s = isoToScreen(o.x, o.y);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 40, 13); ctx.fill();
+  drawBox(s, 56, 50, 14, '#5a4030', '#3a2a20', '#463325');
+  // Book spines on three shelves: a tidy rainbow with one leaning "research" volume.
+  const palette = ['#b85450', '#d19a66', '#e5c07b', '#98c379', '#61afef', '#c678dd', '#56b6c2'];
+  for (const shelfY of [s.y - 40, s.y - 24, s.y - 8]) {
+    ctx.fillStyle = '#2c211a'; ctx.fillRect(s.x - 24, shelfY, 48, 3);
+    for (let i = 0; i < 7; i++) {
+      const bx = s.x - 22 + i * 7;
+      ctx.fillStyle = palette[(i * 5 + (shelfY | 0)) % palette.length];
+      ctx.fillRect(bx, shelfY - 9, 5, 9);
+    }
+  }
+  // Leaning bookend title: the OSHA handbook nobody read
+  ctx.save();
+  ctx.translate(s.x + 17, s.y - 38); ctx.rotate(0.28);
+  ctx.fillStyle = '#e5c07b'; ctx.fillRect(-2.5, -9, 5, 9);
+  ctx.restore();
+}
+function drawCatBed(o) {
+  const s = isoToScreen(o.x, o.y);
+  const t = performance.now() / 1000;
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ellipse(s.x, s.y + 4, 22, 8); ctx.fill();
+  // Round bolster bed
+  ctx.fillStyle = '#8a5a44'; ellipse(s.x, s.y - 2, 17, 8); ctx.fill();
+  ctx.fillStyle = '#c9a184'; ellipse(s.x, s.y - 3, 11.5, 5); ctx.fill();
+  // Sleeping cat: loaf with tail and slow-breathing rise
+  const breathe = 1 + Math.sin(t * 1.6) * 0.07;
+  ctx.fillStyle = '#2e2a28';
+  ellipse(s.x, s.y - 6, 9.5 * breathe, 5.5 * breathe); ctx.fill();
+  ctx.beginPath(); ctx.arc(s.x - 8.5, s.y - 8.5, 3.4, 0, Math.PI * 2); ctx.fill();
+  // Ears
+  ctx.beginPath(); ctx.moveTo(s.x - 10.6, s.y - 10.6); ctx.lineTo(s.x - 9.4, s.y - 13.4); ctx.lineTo(s.x - 8, s.y - 10.8); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(s.x - 7.2, s.y - 11.2); ctx.lineTo(s.x - 5.8, s.y - 13.6); ctx.lineTo(s.x - 4.6, s.y - 10.8); ctx.closePath(); ctx.fill();
+  // Tail curled round the front
+  ctx.strokeStyle = '#2e2a28'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.arc(s.x + 3, s.y - 4, 6.5, Math.PI * 0.15, Math.PI * 0.95); ctx.stroke();
+  // Tiny "z"s floating up
+  ctx.fillStyle = 'rgba(230,220,255,.8)'; ctx.font = '700 7px Inter'; ctx.textAlign = 'center';
+  const dz = (t * 0.6) % 1;
+  ctx.globalAlpha = 0.75 * (1 - dz);
+  ctx.fillText('z', s.x + 9 + dz * 5, s.y - 14 - dz * 10);
+  ctx.globalAlpha = 1;
+}
+function drawAcousticPanels() {
+  const p = homeAcousticPanels();
+  const s = isoToScreen(p.x, p.y);
+  // Three felt panels on the wall above the WFH desk: "soundproofing" against SYNTH-E listening in.
+  const colors = ['#4a3b55', '#54425f', '#3f3249'];
+  for (let i = 0; i < 3; i++) {
+    const x = s.x - 34 + i * 24;
+    ctx.fillStyle = 'rgba(0,0,0,.3)';
+    ctx.fillRect(x + 2, s.y - 56, 20, 30);
+    ctx.fillStyle = colors[i];
+    ctx.fillRect(x, s.y - 58, 20, 30);
+    ctx.strokeStyle = 'rgba(255,255,255,.09)'; ctx.lineWidth = 1;
+    for (let j = 1; j < 4; j++) {
+      ctx.beginPath(); ctx.moveTo(x + j * 5, s.y - 58); ctx.lineTo(x + j * 5, s.y - 28); ctx.stroke();
+    }
+  }
 }
 function drawFloorLamp() {
   const lp = homeLampPos();
@@ -3126,8 +3388,8 @@ function drawDesk(o) {
   const s = isoToScreen(o.x, o.y);
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 6, 44, 16); ctx.fill();
-  // desk body
-  drawBox(s, 54, 26, 16, '#5a4632', '#3e3021', '#4a3a29');
+  // desk body: white laminate with light-gray edge banding
+  drawBox(s, 54, 26, 16, '#f5f7fa', '#d5dbe1', '#e4e9ee');
   // monitor: active only while the employee is at this desk
   ctx.fillStyle = '#141a22'; ctx.fillRect(s.x - 8, s.y - 46, 16, 11);
   if (isEmployeeAtDesk(o)) {
@@ -3136,9 +3398,9 @@ function drawDesk(o) {
   } else {
     drawMonitorLock(s.x - 6, s.y - 44, 12, 7);
   }
-  ctx.fillStyle = '#0d1117'; ctx.fillRect(s.x - 2, s.y - 35, 4, 6);
+  ctx.fillStyle = '#9aa4af'; ctx.fillRect(s.x - 2, s.y - 35, 4, 6);
   // mug
-  ctx.fillStyle = '#c94f4f'; ctx.fillRect(s.x + 12, s.y - 24, 4, 5);
+  ctx.fillStyle = '#8fb3d9'; ctx.fillRect(s.x + 12, s.y - 24, 4, 5);
 }
 function drawTaskMarker(d) {
   const s = isoToScreen(d.x, d.y);
@@ -3154,10 +3416,11 @@ function drawTaskMarker(d) {
 }
 function drawCoffeeMaker(o) {
   const s = isoToScreen(o.x, o.y);
+  const modern = state.location === 'office';
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 34, 13); ctx.fill();
-  drawBox(s, 34, 20, 30, '#3b2f4a', '#241c30', '#2e2438');
+  drawBox(s, 34, 20, 30, modern ? '#f0f2f4' : '#3b2f4a', modern ? '#cbd3da' : '#241c30', modern ? '#e1e6eb' : '#2e2438');
   // carafe + lights
-  ctx.fillStyle = '#c4b5fd'; ctx.fillRect(s.x - 6, s.y - 22, 12, 9);
+  ctx.fillStyle = modern ? '#d7dde3' : '#c4b5fd'; ctx.fillRect(s.x - 6, s.y - 22, 12, 9);
   ctx.fillStyle = (Math.floor(performance.now() / 600) % 2) ? '#3fb950' : '#1a4d2a';
   ctx.beginPath(); ctx.arc(s.x + 9, s.y - 30, 2.4, 0, 7); ctx.fill();
   // steam
@@ -3172,17 +3435,17 @@ function drawCoffeeMaker(o) {
 function drawPrinter(o) {
   const s = isoToScreen(o.x, o.y);
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 36, 14); ctx.fill();
-  drawBox(s, 40, 22, 22, '#2c3a4a', '#1a2530', '#222e3b');
+  drawBox(s, 40, 22, 22, '#e9edf0', '#cbd3da', '#dde3e8');
   ctx.fillStyle = '#0d1117'; ctx.fillRect(s.x - 13, s.y - 20, 26, 4); // paper slot
   const t = performance.now();
   ctx.fillStyle = (Math.floor(t / 300) % 2) ? '#ff7b72' : '#5c1f1a';
   ctx.beginPath(); ctx.arc(s.x + 13, s.y - 26, 2.2, 0, 7); ctx.fill(); // angry red eye
-  ctx.fillStyle = '#8b949e'; ctx.font = '700 6px Inter'; ctx.textAlign = 'center'; ctx.fillText('SYNTH-E', s.x, s.y - 6);
+  ctx.fillStyle = '#39434e'; ctx.font = '700 6px Inter'; ctx.textAlign = 'center'; ctx.fillText('SYNTH-E', s.x, s.y - 6);
 }
 function drawCooler(o) {
   const s = isoToScreen(o.x, o.y);
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ellipse(s.x, s.y + 5, 26, 10); ctx.fill();
-  drawBox(s, 18, 16, 34, '#bcd8e6', '#7d99a8', '#93b1c0');
+  drawBox(s, 18, 16, 34, '#f0f3f5', '#cbd3da', '#e1e6eb');
   // bottle
   ctx.fillStyle = 'rgba(140,200,255,.75)';
   roundRect(s.x - 6, s.y - 58, 12, 18, 4); ctx.fill();
@@ -3190,8 +3453,10 @@ function drawCooler(o) {
 }
 function drawPlant(o) {
   const s = isoToScreen(o.x, o.y);
+  const modern = state.location === 'office';
   ctx.fillStyle = 'rgba(0,0,0,.3)'; ellipse(s.x, s.y + 4, 20, 8); ctx.fill();
-  ctx.fillStyle = '#5a3a24'; ctx.beginPath(); ctx.moveTo(s.x - 8, s.y); ctx.lineTo(s.x + 8, s.y); ctx.lineTo(s.x + 5, s.y - 12); ctx.lineTo(s.x - 5, s.y - 12); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = modern ? '#e7ecef' : '#5a3a24';
+  ctx.beginPath(); ctx.moveTo(s.x - 8, s.y); ctx.lineTo(s.x + 8, s.y); ctx.lineTo(s.x + 5, s.y - 12); ctx.lineTo(s.x - 5, s.y - 12); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#2e7d44';
   for (const [dx, dy, r] of [[0,-30,9],[-7,-22,7],[7,-22,7],[0,-16,8]]) { ctx.beginPath(); ctx.arc(s.x + dx, s.y + dy, r, 0, 7); ctx.fill(); }
 }

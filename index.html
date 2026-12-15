@@ -8,12 +8,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Synergy Survival">
 <meta name="theme-color" content="#0e1116">
-<meta name="description" content="Play Synergy Survival: an isometric office survival satire. Work five days at OmniCorp Dynamics while SYNTH-E automates your job, dodges bossware, bribes the printer, and clings to job security.">
+<meta name="description" content="Play Synergy Survival: a first-person office survival satire. Work five days at OmniCorp Dynamics while SYNTH-E automates your job, dodges bossware, bribes the printer, and clings to job security.">
 <link rel="canonical" href="https://ruslanas.github.io/synergy-survival/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Synergy Survival">
 <meta property="og:title" content="Synergy Survival — Survive the AI Rollout">
-<meta property="og:description" content="An isometric office survival satire. Survive 5 workdays at OmniCorp Dynamics while SYNTH-E automates your job. Play free in your browser, no sign-up.">
+<meta property="og:description" content="A first-person office survival satire. Survive 5 workdays at OmniCorp Dynamics while SYNTH-E automates your job. Play free in your browser, no sign-up.">
 <meta property="og:url" content="https://ruslanas.github.io/synergy-survival/">
 <meta property="og:image" content="https://ruslanas.github.io/synergy-survival/assets/screenshots/title.jpg">
 <meta property="og:image:secure_url" content="https://ruslanas.github.io/synergy-survival/assets/screenshots/title.jpg">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="Synergy Survival title screen">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Synergy Survival — Survive the AI Rollout">
-<meta name="twitter:description" content="An isometric office survival satire. Survive 5 workdays while SYNTH-E automates your job. Free in your browser.">
+<meta name="twitter:description" content="A first-person office survival satire. Survive 5 workdays while SYNTH-E automates your job. Free in your browser.">
 <meta name="twitter:image" content="https://ruslanas.github.io/synergy-survival/assets/screenshots/title.jpg">
 <title>Synergy Survival — Survive the AI Rollout</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -126,6 +126,20 @@
 
   #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
 
+  /* First-person reticle + mouse-capture hint */
+  #crosshair { position:absolute; left:50%; top:50%; width:22px; height:22px; transform:translate(-50%,-50%);
+    z-index:6; pointer-events:none; display:none; opacity:.92; filter:drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
+  #crosshair.active { display:block; }
+  #crosshair::before { content:''; position:absolute; left:50%; top:50%; width:4px; height:4px;
+    transform:translate(-50%,-50%); border-radius:50%; background:#ffd97d; }
+  #crosshair::after { content:''; position:absolute; left:50%; top:50%; width:16px; height:16px;
+    transform:translate(-50%,-50%); border-radius:50%; border:1px solid rgba(255,255,255,.72); }
+  #lookHint { position:absolute; left:50%; top:calc(50% + 38px); transform:translateX(-50%); z-index:6;
+    pointer-events:none; color:rgba(255,255,255,.88); background:rgba(13,17,23,.68);
+    border:1px solid rgba(255,255,255,.17); border-radius:999px; padding:5px 11px;
+    font-size:10px; font-weight:800; letter-spacing:.09em; white-space:nowrap; opacity:0; transition:opacity .15s; }
+  #lookHint.show { opacity:1; }
+
   /* ============ Chat speech bubble (2D + 3D) ============ */
   #chatBubble {
     position:absolute; left:0; top:0; z-index:6;
@@ -160,13 +174,23 @@
   .ws-collapse:hover { background:rgba(0,0,0,.08); }
   #workScreen.collapsed .ws-titlebar { border-bottom:none; }
   #workScreen.collapsed .ws-body,
+  #workScreen.collapsed .ws-tools,
   #workScreen.collapsed .ws-progress,
   #workScreen.collapsed .ws-statusbar { display:none; }
+  #workScreen:not(.show) .ws-tools { display:none; }
+  #workScreen:not(.show) .ws-collapse { pointer-events:none; }
   .ws-dots { display:flex; gap:5px; }
   .ws-dots i { width:9px; height:9px; border-radius:50%; display:block; }
   .ws-dots i:nth-child(1){ background:#ff5f57 } .ws-dots i:nth-child(2){ background:#febc2e } .ws-dots i:nth-child(3){ background:#28c840 }
   .ws-app { font-size:11px; font-weight:800; letter-spacing:.04em; color:#3c4254; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .ws-sync { font-size:9px; color:#18794e; font-weight:700; letter-spacing:.04em; }
+  .ws-tools { display:flex; align-items:center; gap:4px; padding:5px 8px; background:#f0f2f6;
+    border-bottom:1px solid #d7dae2; pointer-events:auto; overflow-x:auto; }
+  .ws-tools-label { font-size:8px; font-weight:900; letter-spacing:.12em; color:#7a8291; margin-right:2px; }
+  .ws-tools button { pointer-events:auto; border:1px solid #d0d5dd; background:#fff; color:#4b5563;
+    border-radius:5px; padding:3px 7px; font:700 9px 'Inter',system-ui,sans-serif; cursor:pointer; white-space:nowrap; }
+  .ws-tools button:hover { background:#e8f0fe; border-color:#a8c7fa; color:#1a73e8; }
+  .ws-tools button.active { background:#1a73e8; border-color:#1a73e8; color:#fff; }
   .ws-body { padding:10px 12px 12px; background:#ffffff; }
   #workScreen.locked { border-color:rgba(210,153,34,.75); }
   #workScreen.locked .ws-titlebar { background:#161b22; border-bottom-color:#30363d; }
@@ -174,6 +198,7 @@
   #workScreen.locked .ws-sync { color:#d29922; }
   #workScreen.locked .ws-body { background:#0d1117; }
   #workScreen.locked .ws-progress { display:none; }
+  #workScreen.locked .ws-tools { display:none; }
   #workScreen.locked .ws-statusbar { background:#161b22; color:#8b949e; border-top-color:#30363d; }
   .ws-lock { min-height:148px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:14px; font-family:ui-monospace,Menlo,Consolas,monospace; }
   .ws-lock-icon { font-size:30px; filter:grayscale(1); margin-bottom:6px; }
@@ -260,9 +285,41 @@
   .ws-statusbar { display:flex; justify-content:space-between; align-items:center; font-size:9px; color:#5f6673; background:#f0f2f6; border-top:1px solid #d7dae2; padding:4px 10px; }
   .ws-progress { height:4px; background:#e3e6ec; overflow:hidden; }
   .ws-progress > div { height:100%; width:0%; background:linear-gradient(90deg,#1a73e8,#34a853); transition:width .12s linear; }
+  @media (min-width: 901px) {
+    body.seated #workScreen { top:50%; width:min(540px, calc(100vw - 32px)); transform:translate(-50%, -46%); }
+    body.seated #workScreen.show { transform:translate(-50%, -50%); }
+    body.seated #workScreen.closing { transform:translate(-50%, -48%); }
+    body.seated #crosshair { display:none; }
+    body.seated #lookHint { opacity:0; }
+  }
   @media (max-width: 900px) {
     #workScreen { top:auto; bottom:calc(96px + env(safe-area-inset-bottom, 0px)); left:10px; right:10px; transform:translateY(10px); width:auto; }
     #workScreen.show { transform:translateY(0); }
+  }
+
+  /* ============ On-screen desk tools ============ */
+  #toolDock {
+    position:absolute; left:50%; bottom:calc(18px + env(safe-area-inset-bottom, 0px));
+    transform:translateX(-50%); z-index:9; display:none; align-items:center; gap:5px;
+    padding:6px 8px; background:rgba(13,17,23,.88); border:1px solid rgba(255,255,255,.2);
+    border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.45); backdrop-filter:blur(6px);
+    pointer-events:auto; font-family:'Inter',system-ui,sans-serif;
+  }
+  body.seated #toolDock { display:flex; }
+  .td-label { font-size:8px; font-weight:900; letter-spacing:.12em; color:#9aa4b2; margin:0 3px; }
+  #toolDock button {
+    border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.08); color:#e6edf3;
+    border-radius:7px; padding:6px 9px; font:700 10px 'Inter',system-ui,sans-serif;
+    cursor:pointer; white-space:nowrap; touch-action:manipulation;
+  }
+  #toolDock button:hover { background:rgba(255,255,255,.17); border-color:rgba(255,255,255,.35); }
+  #toolDock button.active { background:#1a73e8; border-color:#8ab4f8; color:#fff; }
+  #toolDock .td-stand { color:#ffd97d; border-color:rgba(255,217,125,.38); }
+  @media (max-width: 900px) {
+    #toolDock { top:70px; bottom:auto; left:10px; right:10px; transform:none;
+      justify-content:center; flex-wrap:wrap; max-height:92px; overflow-y:auto; }
+    .td-label { display:none; }
+    #toolDock button { padding:5px 8px; font-size:9px; }
   }
 
   /* ============ Mobile Touch Controls ============ */
@@ -380,6 +437,8 @@
 <div id="wrap">
   <canvas id="gameCanvas" width="1152" height="720"></canvas>
   <div id="vignette"></div>
+  <div id="crosshair" aria-hidden="true"></div>
+  <div id="lookHint" aria-hidden="true">CLICK TO LOOK · WASD TO MOVE</div>
   <div id="chatBubble" role="status" aria-live="polite"></div>
   <!-- Fake coworker "working" screen (spreadsheet / slide deck) -->
   <div id="workScreen" aria-hidden="true">
@@ -389,9 +448,28 @@
       <div class="ws-sync" id="wsSync">✓ SYNCED · LOCAL ONLY</div>
       <button class="ws-collapse" id="wsCollapse" type="button" title="Collapse window" aria-expanded="true">—</button>
     </div>
+    <div class="ws-tools" id="wsTools" role="toolbar" aria-label="Work tools">
+      <span class="ws-tools-label">TOOLS</span>
+      <button type="button" data-tool="sheet" title="Spreadsheet">▦ Sheets</button>
+      <button type="button" data-tool="deck" title="Slide deck">▤ Deck</button>
+      <button type="button" data-tool="ide" title="Code editor">⌘ IDE</button>
+      <button type="button" data-tool="inbox" title="Inbox">✉ Inbox</button>
+      <button type="button" data-tool="cad" title="OmniCAD">⌗ CAD</button>
+    </div>
     <div class="ws-body" id="wsBody"></div>
     <div class="ws-progress"><div id="wsProgress"></div></div>
     <div class="ws-statusbar"><span id="wsStatus">Calculating…</span><span id="wsCell">Sheet1!A1</span></div>
+  </div>
+
+  <!-- On-screen desk tools (visible while seated) -->
+  <div id="toolDock" role="toolbar" aria-label="Desk tools">
+    <span class="td-label">DESK TOOLS</span>
+    <button type="button" data-tool="sheet" title="Spreadsheet">▦ Sheets</button>
+    <button type="button" data-tool="deck" title="Slide deck">▤ Deck</button>
+    <button type="button" data-tool="ide" title="Code editor">⌘ IDE</button>
+    <button type="button" data-tool="inbox" title="Inbox">✉ Inbox</button>
+    <button type="button" data-tool="cad" title="OmniCAD">⌗ CAD</button>
+    <button type="button" class="td-stand" id="toolStand" title="Stand up">🪑 Stand</button>
   </div>
 
   <!-- HUD -->
@@ -409,7 +487,7 @@
     <div id="prompt"><b id="promptKey">E</b><span id="promptText">Interact</span></div>
     <div id="topBtns">
       <button class="icon-btn" id="btnMute" title="Mute (M)">🔊</button>
-      <button class="icon-btn" id="btnView" title="Toggle 3D / 2D (V)" style="font-size:11px;font-weight:800">3D</button>
+      <button class="icon-btn" id="btnView" title="First-person view (V to switch to 2D)" style="font-size:11px;font-weight:800">FPV</button>
       <button class="icon-btn" id="btnPause" title="Pause (P)">⏸️</button>
     </div>
     <div id="mobileControls">
@@ -425,17 +503,17 @@
   <!-- TITLE -->
   <div class="overlay" id="titleScreen">
     <div class="game-logo">SYNERGY<br><span class="accent">SURVIVAL</span></div>
-    <div class="tagline">One employee. Zero job security. <em>Infinite synergy.</em></div>
+    <div class="tagline">One employee. Zero job security. <em>Now with 100% more eye contact.</em></div>
     <div class="title-actions">
       <button class="btn" id="btnStart">CLOCK IN ▸</button>
       <button class="btn secondary hidden" id="btnInstall">📲 INSTALL APP</button>
     </div>
     <div id="iosInstallHint">📲 Install on iOS: tap <b>Share</b> → <b>Add to Home Screen</b></div>
     <div class="howto">
-      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows — move around home &amp; the cubicle farm</div>
-      <div><kbd>E</kbd> / <kbd>Space</kbd> — do tasks · telecommute · hail SYNTH-Cab Robotaxi</div>
-      <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>V</kbd> 3D / 2D</div>
-      <div id="touchHint">📱 Touch: use the thumbstick or tap the floor to move · tap the action button to interact</div>
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / Arrows — move · <kbd>Mouse</kbd> — look around (click the game to capture)</div>
+      <div><kbd>E</kbd> / <kbd>Space</kbd> / click — sit at a desk &amp; work · <kbd>WASD</kbd> to stand · <kbd>Esc</kbd> releases the mouse</div>
+      <div><kbd>P</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>V</kbd> first-person / 2D</div>
+      <div id="touchHint">📱 Touch: left thumbstick to move · drag the view to look · tap the action button to interact</div>
       <div style="color:#ffd97d;margin-top:6px">⚠️ Home, office, burgers, and the park — SYNTH-E is watching all four.</div>
     </div>
     <div class="best-line" id="bestLine">BEST: —</div>

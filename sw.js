@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'synergy-survival-v17';
+const CACHE_NAME = 'synergy-survival-v21';
 const APP_SHELL = [
   './',
   './index.html',

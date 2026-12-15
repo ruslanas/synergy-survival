@@ -1,9 +1,9 @@
 'use strict';
 /* =========================================================================
-   SYNERGY SURVIVAL — optional real-time 3D renderer (Three.js)
+   SYNERGY SURVIVAL — first-person 3D renderer (Three.js)
    The simulation, input, HUD, and DOM overlays remain in game.js; this module
-   mirrors the same world state into a small 3D scene. Toggle with V or the
-   3D/2D button. Falls back to the original canvas renderer if WebGL is absent.
+   mirrors the same world state into a first-person 3D scene. Press V or the
+   FPV/2D button to switch back to the original isometric canvas renderer.
    ========================================================================= */
 const Game3D = (() => {
   if (!window.THREE) {
@@ -15,6 +15,7 @@ const Game3D = (() => {
   let failed = false;
   let renderer = null, scene = null, camera = null, canvas = null;
   let staticRoot = null, dynamicRoot = null, currentStatic = null, currentLoc = null;
+  let fpViewRig = null;
   let viewBtn = null;
   let lastW = 0, lastH = 0, lastDpr = 0, lastTime = 0;
   const staticCache = Object.create(null);
@@ -26,10 +27,10 @@ const Game3D = (() => {
   const hitPoint = new T.Vector3();
 
   function storedView() {
-    try { return localStorage.getItem('synergy_view'); } catch (e) { return null; }
+    try { return localStorage.getItem('synergy_fpv_view'); } catch (e) { return null; }
   }
   function storeView() {
-    try { localStorage.setItem('synergy_view', enabled ? '3d' : '2d'); } catch (e) {}
+    try { localStorage.setItem('synergy_fpv_view', enabled ? 'fpv' : '2d'); } catch (e) {}
   }
   function material(color, extra = {}) {
     return new T.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.04, ...extra });
@@ -184,23 +185,51 @@ const Game3D = (() => {
   /* ---------------- Static furniture builders ---------------- */
   function makeDesk(o, home = false) {
     const g = new T.Group();
-    box(g, home ? 1.15 : 1.0, 0.12, home ? 0.78 : 0.72, home ? 0x8a6242 : 0x6b5138, 0, 0.78, 0);
-    for (const lx of [-0.4, 0.4]) for (const lz of [-0.25, 0.25]) {
-      box(g, 0.09, 0.75, 0.09, 0x3a2c20, lx, 0.38, lz);
+    if (home) {
+      box(g, 1.15, 0.12, 0.78, 0x8a6242, 0, 0.78, 0);
+      for (const lx of [-0.4, 0.4]) for (const lz of [-0.25, 0.25]) {
+        box(g, 0.09, 0.75, 0.09, 0x3a2c20, lx, 0.38, lz);
+      }
+      const screen = box(g, 0.44, 0.3, 0.07, 0x141a22, 0, 1.13, -0.08);
+      const screenMat = material(0x1f6feb, { emissive: 0x0b2b55, emissiveIntensity: 0.8 });
+      const display = new T.Mesh(new T.BoxGeometry(0.35, 0.22, 0.015), screenMat);
+      display.position.set(0, 1.13, -0.037);
+      g.add(display);
+      box(g, 0.06, 0.22, 0.06, 0x0d1117, 0, 0.94, -0.08);
+      g.userData.screenMat = screenMat;
+      g.userData.deskRef = o;
+      return g;
     }
-    const screen = box(g, 0.44, 0.3, 0.07, 0x141a22, 0, 1.13, -0.08);
-    const screenMat = material(0x1f6feb, { emissive: 0x0b2b55, emissiveIntensity: 0.8 });
-    const display = new T.Mesh(new T.BoxGeometry(0.35, 0.22, 0.015), screenMat);
-    display.position.set(0, 1.13, -0.037);
+
+    // Modern white workstation: thin laminate top, satin-metal legs,
+    // slim monitor, wireless keyboard, and a compact task chair.
+    box(g, 1.12, 0.07, 0.76, 0xf4f6f8, 0, 0.8, 0, { roughness: 0.38, metalness: 0.08 });
+    for (const lx of [-0.46, 0.46]) for (const lz of [-0.27, 0.27]) {
+      box(g, 0.055, 0.76, 0.055, 0x9aa4af, lx, 0.39, lz, { metalness: 0.62, roughness: 0.3 });
+    }
+    box(g, 0.95, 0.38, 0.035, 0xe1e5ea, 0, 0.53, 0.3);
+    box(g, 0.48, 0.32, 0.055, 0xd7dde3, 0, 1.14, -0.08, { roughness: 0.35 });
+    const screenMat = material(0x2f81f7, { emissive: 0x0b2b55, emissiveIntensity: 0.8, roughness: 0.22 });
+    const display = new T.Mesh(new T.BoxGeometry(0.4, 0.245, 0.015), screenMat);
+    display.position.set(0, 1.14, -0.047);
     g.add(display);
-    box(g, 0.06, 0.22, 0.06, 0x0d1117, 0, 0.94, -0.08);
+    box(g, 0.055, 0.2, 0.055, 0xaeb7c0, 0, 0.94, -0.08, { metalness: 0.5 });
+    box(g, 0.28, 0.025, 0.1, 0xaeb7c0, 0, 0.83, -0.08, { metalness: 0.5 });
+    box(g, 0.36, 0.018, 0.13, 0xe8ecef, 0, 0.845, 0.15, { roughness: 0.5 });
+    // Chair: dark slate seat/back so it reads against the white floor.
+    box(g, 0.48, 0.09, 0.44, 0x59636e, 0, 0.47, 0.72, { roughness: 0.72 });
+    box(g, 0.46, 0.4, 0.08, 0x59636e, 0, 0.78, 0.91, { roughness: 0.72 });
+    for (const cx of [-0.18, 0.18]) {
+      box(g, 0.04, 0.42, 0.04, 0x8d98a3, cx, 0.23, 0.72, { metalness: 0.55 });
+    }
     g.userData.screenMat = screenMat;
     g.userData.deskRef = o;
     return g;
   }
-  function makePlant(o) {
+  function makePlant(o, modern = false) {
     const g = new T.Group();
-    cylinder(g, 0.17, 0.12, 0.28, 0x5a3a24, 0, 0.14, 0);
+    cylinder(g, 0.17, 0.12, 0.28, modern ? 0xe7ecef : 0x5a3a24, 0, 0.14, 0);
+    if (modern) cylinder(g, 0.18, 0.18, 0.035, 0xf8fafc, 0, 0.28, 0);
     for (const [x, y, z, r] of [[0,.55,0,.25],[-.16,.42,.04,.18],[.16,.43,-.03,.18],[0,.36,.14,.17]]) {
       sphere(g, r, 0x2e7d44, x, y, z);
     }
@@ -242,32 +271,66 @@ const Game3D = (() => {
     }
     return g;
   }
-  function makeCoffee() {
+  function makeCoffee(modern = false) {
     const g = new T.Group();
-    box(g, 0.68, 0.8, 0.58, 0x3b2f4a, 0, 0.4, 0);
-    box(g, 0.36, 0.25, 0.05, 0x15101d, 0, 0.48, 0.31);
-    cylinder(g, 0.11, 0.11, 0.18, 0xc4b5fd, 0.18, 0.36, 0.34);
+    box(g, 0.68, 0.8, 0.58, modern ? 0xf0f2f4 : 0x3b2f4a, 0, 0.4, 0, modern ? { roughness: 0.35 } : {});
+    box(g, 0.36, 0.25, 0.05, modern ? 0x20262d : 0x15101d, 0, 0.48, 0.31);
+    cylinder(g, 0.11, 0.11, 0.18, modern ? 0xd7dde3 : 0xc4b5fd, 0.18, 0.36, 0.34);
     sphere(g, 0.035, 0x3fb950, 0.23, 0.7, 0.31);
     return g;
   }
   function makePrinter() {
     const g = new T.Group();
-    box(g, 0.9, 0.56, 0.7, 0x2c3a4a, 0, 0.3, 0);
-    box(g, 0.62, 0.08, 0.4, 0x111820, 0, 0.62, 0);
-    box(g, 0.5, 0.025, 0.06, 0x080b10, 0, 0.34, 0.36);
+    box(g, 0.9, 0.56, 0.7, 0xe9edf0, 0, 0.3, 0, { roughness: 0.38 });
+    box(g, 0.62, 0.08, 0.4, 0xcbd3da, 0, 0.62, 0);
+    box(g, 0.5, 0.025, 0.06, 0x20262d, 0, 0.34, 0.36);
     sphere(g, 0.035, 0xff5f57, 0.3, 0.47, 0.36, { emissive: 0xaa1111, emissiveIntensity: 1 });
-    const label = makeLabel('SYNTH-E', '#c9d1d9', 256, 80, 0.7);
+    const label = makeLabel('SYNTH-E', '#39434e', 256, 80, 0.7);
     label.position.set(0, 0.42, 0.38);
     g.add(label);
     return g;
   }
   function makeCooler() {
     const g = new T.Group();
-    cylinder(g, 0.25, 0.28, 0.55, 0xbcd8e6, 0, 0.28, 0);
+    cylinder(g, 0.25, 0.28, 0.55, 0xf0f3f5, 0, 0.28, 0);
     cylinder(g, 0.17, 0.17, 0.3, 0x79c0ff, 0, 0.72, 0, 12, { transparent: true, opacity: 0.75 });
     return g;
   }
-  function makeCouch() {
+  function makeBookshelf() {
+  const g = new T.Group();
+  box(g, 1.06, 1.22, 0.34, 0x5a4030, 0, 0.61, 0);
+  box(g, 1.0, 0.06, 0.3, 0x3a2a20, 0, 0.1, 0.02);
+  const palette = [0xb85450, 0xd19a66, 0xe5c07b, 0x98c379, 0x61afef, 0xc678dd, 0x56b6c2];
+  for (const y of [0.42, 0.74, 1.06]) {
+    box(g, 0.94, 0.045, 0.3, 0x3a2a20, 0, y - 0.12, 0.02);
+    for (let i = 0; i < 6; i++) {
+      const hgt = 0.2 + ((i * 37 + (y * 100 | 0)) % 10) * 0.008;
+      box(g, 0.075, hgt, 0.2, palette[(i * 3 + (y * 10 | 0)) % palette.length], -0.36 + i * 0.14, y + hgt / 2 - 0.12, 0.03);
+    }
+  }
+  return g;
+}
+function makeCatBed() {
+  const g = new T.Group();
+  cylinder(g, 0.27, 0.3, 0.14, 0x8a5a44, 0, 0.07, 0, 16);
+  cylinder(g, 0.19, 0.19, 0.08, 0xc9a184, 0, 0, 0.15, 0, 16);
+  // Loafing cat
+  const body = sphere(g, 0.15, 0x2e2a28, 0, 0.24, 0.01);
+  body.scale.set(1.25, 0.72, 0.95);
+  sphere(g, 0.085, 0x2e2a28, -0.16, 0.28, 0.05);
+  const earGeoPositions = [[-0.2, 0.38], [-0.125, 0.38]];
+  for (const [ex, ey] of earGeoPositions) {
+    const ear = new T.Mesh(new T.ConeGeometry(0.028, 0.055, 6), material(0x2e2a28));
+    ear.position.set(ex, ey, 0.05);
+    g.add(ear);
+  }
+  const tail = new T.Mesh(new T.TorusGeometry(0.115, 0.032, 6, 12, Math.PI * 1.25), material(0x2e2a28));
+  tail.position.set(0.08, 0.21, 0.09);
+  tail.rotation.x = Math.PI / 2.4;
+  g.add(tail);
+  return g;
+}
+function makeCouch() {
     const g = new T.Group();
     box(g, 1.25, 0.32, 0.72, 0x7c3f63, 0, 0.28, 0);
     box(g, 1.25, 0.5, 0.2, 0x522741, 0, 0.62, -0.27);
@@ -402,6 +465,28 @@ const Game3D = (() => {
     g.add(tag);
     return g;
   }
+  function makeFirstPersonRig() {
+    const rig = new T.Group();
+    const part = (w, h, d, color, x, y, z, rx = 0, rz = 0) => {
+      const mat = new T.MeshBasicMaterial({
+        color, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+      });
+      const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, 0, rz);
+      mesh.renderOrder = 100;
+      rig.add(mesh);
+      return mesh;
+    };
+    // Low-poly forearms at the bottom edge of the view. Keeping them as
+    // camera children avoids clipping through nearby desks and walls.
+    part(0.14, 0.14, 0.44, 0xb37a32, -0.32, -0.30, -0.57, -0.38, -0.12);
+    part(0.12, 0.105, 0.20, 0xe8b98a, -0.28, -0.245, -0.84, -0.22, -0.08);
+    part(0.14, 0.14, 0.44, 0xb37a32, 0.32, -0.30, -0.57, -0.38, 0.12);
+    part(0.12, 0.105, 0.20, 0xe8b98a, 0.28, -0.245, -0.84, -0.22, 0.08);
+    rig.visible = false;
+    return rig;
+  }
   function makeTaskMarker() {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
@@ -444,6 +529,47 @@ const Game3D = (() => {
   }
 
   /* ---------------- Static map construction ---------------- */
+  function addPerimeter(root, w, h, loc) {
+    const wallH = loc === 'park' ? 0.9 : 2.8;
+    const wallColor = loc === 'home' ? 0x6a5140 : loc === 'burger' ? 0x5b382d : loc === 'park' ? 0x294c32 : 0xf2f4f7;
+    const trimColor = loc === 'home' ? 0x3a2c24 : loc === 'burger' ? 0x322019 : loc === 'park' ? 0x1d3524 : 0xd5dbe1;
+    const t = 0.12;
+    box(root, w + t * 2, wallH, t, wallColor, 0, wallH / 2, -h / 2 - t / 2);
+    box(root, w + t * 2, wallH, t, wallColor, 0, wallH / 2, h / 2 + t / 2);
+    box(root, t, wallH, h, wallColor, -w / 2 - t / 2, wallH / 2, 0);
+    box(root, t, wallH, h, wallColor, w / 2 + t / 2, wallH / 2, 0);
+    box(root, w + t * 2, 0.12, t + 0.04, trimColor, 0, 0.06, -h / 2 - t / 2);
+    box(root, w + t * 2, 0.12, t + 0.04, trimColor, 0, 0.06, h / 2 + t / 2);
+    box(root, t + 0.04, 0.12, h, trimColor, -w / 2 - t / 2, 0.06, 0);
+    box(root, t + 0.04, 0.12, h, trimColor, w / 2 + t / 2, 0.06, 0);
+  }
+  function addOfficeArchitecture(root, w, h) {
+    // Bright acoustic ceiling with recessed-looking light panels.
+    const ceiling = box(root, w + 0.24, 0.08, h + 0.24, 0xf8fafc, 0, 2.84, 0);
+    ceiling.castShadow = false;
+    for (const x of [-4, 0, 4]) {
+      for (const z of [-3, 3]) {
+        for (const rx of [-0.62, 0.62]) box(root, 0.025, 0.12, 0.025, 0xb8c2cc, x + rx, 2.78, z);
+        const panel = box(root, 1.7, 0.035, 0.55, 0xffffff, x, 2.72, z, {
+          emissive: 0xffffff, emissiveIntensity: 1.05,
+        });
+        panel.castShadow = false;
+      }
+    }
+    // Cool glazing and slim mullions along the north wall.
+    for (const x of [-4, 0, 4]) {
+      box(root, 2.5, 1.35, 0.025, 0xc8e0ee, x, 1.62, -h / 2 + 0.015, {
+        emissive: 0x9fc7d8, emissiveIntensity: 0.28, roughness: 0.18,
+      });
+      for (const dx of [-1.25, 0, 1.25]) {
+        box(root, 0.035, 1.35, 0.04, 0xf8fafc, x + dx, 1.62, -h / 2 + 0.035);
+      }
+    }
+    box(root, 3.25, 0.9, 0.02, 0xe7eef4, 0, 2.18, -h / 2 + 0.03);
+    const sign = makeSign('OMNICORP', '#ffffff', '#243447', 2.3, 0.48);
+    sign.position.set(0, 2.18, -h / 2 + 0.09);
+    root.add(sign);
+  }
   function addFloor(root, w, h, colors, loc) {
     const geo = new T.BoxGeometry(0.98, 0.12, 0.98);
     const mats = [material(colors[0]), material(colors[1])];
@@ -456,14 +582,40 @@ const Game3D = (() => {
       }
     }
     if (loc === 'office') {
-      const rug = box(root, 3.1, 0.025, 1.65, 0x31404f, 0, 0.015, 0);
+      box(root, 3.5, 0.02, 1.95, 0xd9dfe5, 0, 0.012, 0);
+      const rug = box(root, 3.1, 0.025, 1.65, 0xaebfce, 0, 0.018, 0, { roughness: 0.95 });
       rug.receiveShadow = true;
       const curb = worldPos({ w, h }, state.officeCurb.x, state.officeCurb.y);
-      box(root, 1.15, 0.035, 1.15, 0x6b5b2d, curb.x, 0.02, curb.z);
+      box(root, 1.15, 0.035, 1.15, 0x8fb3d9, curb.x, 0.02, curb.z);
     } else if (loc === 'home') {
       box(root, 2.8, 0.025, 1.6, 0x6b3f3a, 0, 0.015, 0.25);
       const curb = worldPos({ w, h }, state.homeCurb.x, state.homeCurb.y);
       box(root, 1.15, 0.035, 1.15, 0x6b5b2d, curb.x, 0.02, curb.z);
+      // Coir welcome mat just inside the door
+      const mat = worldPos({ w, h }, 4, 6.75);
+      box(root, 0.78, 0.03, 0.62, 0x46352a, mat.x, 0.018, mat.z);
+      // Warm string lights sagging along the back wall
+      const wire = new T.Mesh(new T.BufferGeometry().setFromPoints([
+        new T.Vector3(-w / 2 + 0.4, 2.35, -h / 2 + 0.08),
+        new T.Vector3(0, 1.95, -h / 2 + 0.14),
+        new T.Vector3(w / 2 - 0.4, 2.35, -h / 2 + 0.08),
+      ]), new T.LineBasicMaterial({ color: 0x2e221a }));
+      root.add(wire);
+      for (let i = 0; i <= 10; i++) {
+        const u = i / 10;
+        const a = new T.Vector3(-w / 2 + 0.4, 2.35, -h / 2 + 0.08);
+        const b = new T.Vector3(0, 1.95, -h / 2 + 0.14);
+        const c = new T.Vector3(w / 2 - 0.4, 2.35, -h / 2 + 0.08);
+        const p = new T.Vector3()
+          .addScaledVector(a, (1 - u) * (1 - u))
+          .addScaledVector(b, 2 * (1 - u) * u)
+          .addScaledVector(c, u * u);
+        sphere(root, 0.045, 0xffd796, p.x, p.y - 0.05, p.z, { emissive: 0xffc46b, emissiveIntensity: 1.4 });
+      }
+      // Acoustic felt panels above the WFH desk (anti-SYNTH-E listening)
+      for (let i = -1; i <= 1; i++) {
+        box(root, 0.46, 0.66, 0.05, [0x4a3b55, 0x54425f, 0x3f3249][i + 1], i * 0.62, 1.62, -h / 2 + 0.075);
+      }
       // Warm floor lamp beside the couch + a knitted throw over the arm
       const lp = worldPos({ w, h }, state.homeCouch.x + 0.78, state.homeCouch.y + 0.42);
       cylinder(root, 0.12, 0.15, 0.06, 0x3a2d24, lp.x, 0.03, lp.z, 14);
@@ -510,19 +662,23 @@ const Game3D = (() => {
     const floorColors = loc === 'home' ? [0x523a2a, 0x493324]
       : loc === 'burger' ? [0x6b4a35, 0x62432f]
       : loc === 'park' ? [0x3d7044, 0x38683f]
-      : [0x2a3242, 0x262e3d];
+      : [0xf0f2f4, 0xe6eaee];
     addFloor(root, w, h, floorColors, loc);
+    addPerimeter(root, w, h, loc);
+    if (loc === 'office') addOfficeArchitecture(root, w, h);
     const obstacles = loc === 'home' ? state.homeObstacles
       : loc === 'burger' ? state.burgerObstacles
       : loc === 'park' ? state.parkObstacles
       : state.obstacles;
     for (const o of obstacles) {
       let obj = null;
-      if (o.plant) obj = makePlant(o);
+      if (o.plant) obj = makePlant(o, loc === 'office');
       else if (o.solid === 'homeDesk') { obj = makeDesk(o, true); root.userData.monitors.push({ mat: obj.userData.screenMat, desk: o }); }
-      else if (o.solid === 'espresso') obj = makeCoffee();
+      else if (o.solid === 'espresso') obj = makeCoffee(false);
       else if (o.solid === 'couch') obj = makeCouch();
       else if (o.solid === 'jiggler') obj = makeJiggler();
+      else if (o.solid === 'bookshelf') obj = makeBookshelf();
+      else if (o.solid === 'catBed') obj = makeCatBed();
       else if (o.solid === 'bikeRack') obj = makeBikeRack(loc === 'burger' ? 'BIKES' : 'BURGER A');
       else if (o.solid === 'parkBikeRack') obj = makeBikeRack(loc === 'park' ? 'HOME / OFFICE' : 'PARK');
       else if (o.solid === 'parkTree') obj = makeParkTree();
@@ -530,7 +686,7 @@ const Game3D = (() => {
       else if (o.solid === 'parkPond') obj = makeParkPond();
       else if (o.solid === 'burgerCounter') obj = makeBurgerCounter();
       else if (o.solid === 'burgerTable') obj = makeBurgerTable();
-      else if (o.solid === 'coffee') obj = makeCoffee();
+      else if (o.solid === 'coffee') obj = makeCoffee(true);
       else if (o.solid === 'printer') obj = makePrinter();
       else if (o.solid === 'cooler') obj = makeCooler();
       else { obj = makeDesk(o, false); root.userData.monitors.push({ mat: obj.userData.screenMat, desk: o }); }
@@ -612,6 +768,9 @@ const Game3D = (() => {
       needed.add('player');
       placeAt(player, g, state.player.x, Math.abs(Math.sin(state.player.bob)) * 0.035, state.player.y);
       player.rotation.y = state.player.moving ? Math.sin(state.player.bob * 0.5) * 0.12 : 0;
+      // First-person camera sits where the head would be; the body is
+      // represented by the camera-space forearms instead.
+      player.visible = false;
     }
 
     if (loc === 'office') {
@@ -696,6 +855,12 @@ const Game3D = (() => {
       currentStatic = staticCache[loc];
       currentLoc = loc;
       staticRoot.add(currentStatic);
+      const office = loc === 'office';
+      const backdrop = office ? 0xdfe6ed : 0x10141b;
+      scene.background.setHex(backdrop);
+      scene.fog.color.setHex(backdrop);
+      scene.fog.near = office ? 30 : 25;
+      scene.fog.far = office ? 75 : 60;
     }
     if (!currentStatic) return;
     for (const m of currentStatic.userData.monitors || []) {
@@ -709,8 +874,8 @@ const Game3D = (() => {
     }
     if (loc === 'commute' && state.commute) {
       const c = state.commute;
-      currentStatic.userData.taxi.visible = c.mode !== 'bike';
-      currentStatic.userData.bike.visible = c.mode === 'bike';
+      currentStatic.userData.taxi.visible = false;
+      currentStatic.userData.bike.visible = false;
       currentStatic.userData.bike.userData.delivery = !!c.delivery;
       for (let i = 0; i < currentStatic.userData.dashes.length; i++) {
         const dash = currentStatic.userData.dashes[i];
@@ -740,50 +905,72 @@ const Game3D = (() => {
   }
   function updateCamera(dt) {
     const loc = state.location;
-    const desired = new T.Vector3(0, 13, 11);
-    const target = new T.Vector3(0, 0, 0);
+    const fovBlend = 1 - Math.pow(0.002, Math.max(0.001, dt));
     if (loc === 'commute') {
-      desired.set(0, 8.5, 11.5);
-    } else {
-      const g = activeGrid();
-      if (view.mobile) {
-        target.set(state.player.x - g.w / 2, 0.35, state.player.y - g.h / 2);
-        desired.set(target.x, 10.5, target.z + 8.2);
-      } else {
-        const dist = loc === 'office' ? 15.5 : 12.5;
-        desired.set(0, dist, dist * 0.78);
-        target.set(0, 0, 0);
-      }
-      if (state.chatZoom > 0.001 && state.chatPartner) {
-        // Chat zoom should be a consistent proportion of the normal view
-        // (home and office use different default distances).
-        const e = clamp(state.chatZoom, 0, 1);
-        const px = (state.player.x + state.chatPartner.x) / 2 - g.w / 2;
-        const pz = (state.player.y + state.chatPartner.y) / 2 - g.h / 2;
-        const base = view.mobile ? 10.5 : (loc === 'office' ? 15.5 : 12.5);
-        const chatTarget = new T.Vector3(px, 0.8, pz);
-        const chatDesired = new T.Vector3(px, base * 0.72, pz + base * 0.78 * 0.72);
-        target.lerpVectors(target, chatTarget, e);
-        desired.lerpVectors(desired, chatDesired, e);
-      }
+      const c = state.commute;
+      const bike = c && c.mode === 'bike';
+      const t = performance.now() / 1000;
+      const y = (bike ? 1.42 : 1.3) + Math.sin(t * (bike ? 13 : 8)) * 0.015;
+      camera.position.set(bike ? -0.2 : 0, y, bike ? -2.8 : 0);
+      camTarget.set(camera.position.x + 12, y - 0.08, camera.position.z);
+      camera.lookAt(camTarget);
+      camera.fov += (74 - camera.fov) * fovBlend;
+      camera.updateProjectionMatrix();
+      return;
     }
-    const blend = 1 - Math.pow(0.002, Math.max(0.001, dt));
-    camera.position.lerp(desired, blend);
-    camTarget.lerp(target, blend);
-    camera.lookAt(camTarget);
+    const g = activeGrid();
+    const p = state.player;
+    const seated = !!state.seated;
+    const bob = !seated && p.moving ? Math.abs(Math.sin(p.bob)) * 0.04 : 0;
+    const eyeX = p.x - g.w / 2;
+    const eyeZ = p.y - g.h / 2;
+    const eyeY = seated ? 1.12 : 1.55 + bob;
+    if (seated) {
+      const blend = 1 - Math.pow(0.001, Math.max(0.001, dt));
+      camera.position.x += (eyeX - camera.position.x) * blend;
+      camera.position.y += (eyeY - camera.position.y) * blend;
+      camera.position.z += (eyeZ - camera.position.z) * blend;
+    } else {
+      camera.position.set(eyeX, eyeY, eyeZ);
+    }
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y = p.yaw || 0;
+    camera.rotation.x = p.pitch || 0;
+    camera.rotation.z = 0;
+    const targetFov = state.chatZoom > 0.01 ? 62 : (seated ? 68 : 72);
+    camera.fov += (targetFov - camera.fov) * fovBlend;
+    camera.updateProjectionMatrix();
+  }
+  function updateFirstPersonRig() {
+    if (!fpViewRig) return;
+    const show = state.screen === 'playing' && state.location !== 'commute';
+    fpViewRig.visible = show;
+    if (!show) return;
+    if (state.seated) {
+      const t = performance.now() / 1000;
+      fpViewRig.position.y = -0.055 + Math.sin(t * 9) * 0.004;
+      fpViewRig.position.x = Math.sin(t * 4.5) * 0.003;
+      return;
+    }
+    const moving = state.player.moving;
+    fpViewRig.position.y = moving ? Math.sin(state.player.bob * 2) * 0.008 : 0;
+    fpViewRig.position.x = moving ? Math.cos(state.player.bob) * 0.005 : 0;
   }
   function applyEnabled() {
     const fallback = document.getElementById('gameCanvas');
     if (fallback) fallback.style.opacity = enabled && renderer ? '0' : '1';
     if (canvas) canvas.style.display = enabled && renderer ? 'block' : 'none';
     if (viewBtn) {
-      viewBtn.textContent = enabled && renderer ? '3D' : '2D';
-      viewBtn.title = enabled && renderer ? '3D view (V to switch to 2D)' : '2D view (V to switch to 3D)';
+      viewBtn.textContent = enabled && renderer ? 'FPV' : '2D';
+      viewBtn.title = enabled && renderer ? 'First-person view (V to switch to 2D)' : '2D view (V to switch to first-person)';
     }
   }
   function setEnabled(value) {
     if (failed) return;
     enabled = !!value;
+    if (!enabled && document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (e) {}
+    }
     applyEnabled();
     storeView();
   }
@@ -803,11 +990,15 @@ const Game3D = (() => {
       scene = new T.Scene();
       scene.background = new T.Color(0x10141b);
       scene.fog = new T.Fog(0x10141b, 25, 60);
-      camera = new T.PerspectiveCamera(44, 16 / 10, 0.1, 140);
-      camera.position.set(0, 13, 11);
+      camera = new T.PerspectiveCamera(72, 16 / 10, 0.05, 140);
+      camera.rotation.order = 'YXZ';
+      camera.position.set(0, 1.55, 0);
       staticRoot = new T.Group();
       dynamicRoot = new T.Group();
       scene.add(staticRoot, dynamicRoot);
+      scene.add(camera);
+      fpViewRig = makeFirstPersonRig();
+      camera.add(fpViewRig);
       scene.add(new T.HemisphereLight(0xd8ecff, 0x4a3427, 1.65));
       const sun = new T.DirectionalLight(0xfff2d9, 2.1);
       sun.position.set(6, 15, 9);
@@ -848,6 +1039,7 @@ const Game3D = (() => {
     const dt = Math.min(0.05, (now - (lastTime || now)) / 1000 || 0.016);
     lastTime = now;
     updateCamera(dt);
+    updateFirstPersonRig();
     renderer.render(scene, camera);
   };
   api.toggle = function toggle() { setEnabled(!enabled); };
