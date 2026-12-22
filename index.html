@@ -124,7 +124,24 @@
   .headline::before { content:'THE DAILY SYNERGIST — '; font-style:normal; font-size:9px; color:#8b949e; letter-spacing:.12em; display:block; margin-bottom:3px; }
   .flavor { color:#8b949e; font-size:12.5px; margin-top:12px; font-style:italic; line-height:1.5; }
 
-  #vignette { position:absolute; inset:0; pointer-events:none; z-index:5; box-shadow:inset 0 0 140px rgba(0,0,0,.55); }
+  #vignette { position:absolute; inset:0; pointer-events:none; z-index:5;
+    background:
+      linear-gradient(180deg, rgba(46,84,108,.16) 0%, rgba(20,22,28,0) 42%, rgba(80,44,20,.22) 100%),
+      radial-gradient(ellipse at 50% 42%, transparent 52%, rgba(6,8,14,.42) 100%);
+    box-shadow:inset 0 0 150px 30px rgba(4,6,10,.62), inset 0 0 34px rgba(0,0,0,.45); }
+  /* Cinematic treatment: anamorphic letterbox + grade flash */
+  .cine-bar { position:absolute; left:0; right:0; z-index:2; background:#000; pointer-events:none; height:0; transition:height .9s cubic-bezier(.22,.9,.24,1); }
+  #cineBarTop { top:0; }
+  #cineBarBottom { bottom:0; }
+  body.cinematic-bars .cine-bar { height:5.5vh; }
+  body.cinematic-flash #cineFlash { opacity:1; }
+  #cineFlash { position:absolute; inset:0; z-index:9; background:#fff; opacity:0; pointer-events:none; transition:opacity .22s ease-out; }
+  @keyframes cineGrain { 0%,100% { opacity:.05 } 50% { opacity:.09 } }
+  #cineTitle { position:absolute; z-index:8; left:0; right:0; bottom:17%; text-align:center; pointer-events:none; opacity:0; transition:opacity .5s ease; }
+  #cineTitle.show { opacity:1; }
+  #cineTitle .kicker { font:600 11px/1 'Inter',sans-serif; letter-spacing:.42em; text-transform:uppercase; color:#ffd97d; opacity:.9; }
+  #cineTitle .title { font-family:'Archivo Black'; font-size:34px; color:#f4f7fb; margin-top:6px; text-shadow:0 2px 18px rgba(0,0,0,.9), 0 0 60px rgba(255,180,80,.25); }
+  @media (max-width:700px) { #cineTitle .title { font-size:22px; } }
 
   /* First-person reticle + mouse-capture hint */
   #crosshair { position:absolute; left:50%; top:50%; width:22px; height:22px; transform:translate(-50%,-50%);
@@ -431,11 +448,72 @@
     .howto { margin-top:10px; padding:8px 14px; line-height:1.55; }
     .btn { margin-top:12px; padding:10px 26px; font-size:15px; }
   }
+  /* ══════════ CO-OP SHIFT (multiplayer) ══════════ */
+  #coopPanel { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:30;
+    width:min(440px, calc(100vw - 32px)); background:#161b22; border:1px solid #30363d; border-radius:18px;
+    padding:20px 22px; box-shadow:0 30px 80px rgba(0,0,0,.65); display:none; color:#e6edf3; text-align:left; }
+  #coopPanel.open { display:block; }
+  #coopPanel h2 { font-family:'Archivo Black'; font-size:20px; color:#ffd97d; margin-bottom:2px; letter-spacing:.02em; }
+  #coopPanel .coop-sub { color:#8b949e; font-size:12px; margin-bottom:12px; line-height:1.45; }
+  #coopPanel label { display:block; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#8b949e; font-weight:800; margin:10px 0 4px; }
+  #coopName, #coopJoinCode { width:100%; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3;
+    padding:10px 12px; font:inherit; font-size:14px; outline:none; box-sizing:border-box; }
+  #coopName:focus, #coopJoinCode:focus { border-color:#d29922; }
+  #coopJoinCode { text-transform:uppercase; letter-spacing:.35em; font-family:'Archivo Black'; font-size:18px; text-align:center; }
+  .coop-row { display:flex; gap:8px; margin-top:10px; }
+  .coop-btn { flex:1; cursor:pointer; border:none; border-radius:10px; padding:11px 10px; font-family:'Archivo Black';
+    letter-spacing:.04em; font-size:13px; color:#1a1000; background:linear-gradient(180deg,#ffd97d,#f0a832); box-shadow:0 4px 0 #8a5a00; }
+  .coop-btn:hover { filter:brightness(1.05); }
+  .coop-btn:active { transform:translateY(2px); box-shadow:0 2px 0 #8a5a00; }
+  .coop-btn.ghost { background:linear-gradient(180deg,#2d333b,#21262d); color:#e6edf3; box-shadow:0 4px 0 #0d1117; }
+  .coop-btn:disabled { opacity:.45; cursor:not-allowed; }
+  #coopStatus { min-height:18px; margin-top:10px; font-size:12px; color:#8b949e; }
+  #coopStatus.err { color:#ff7b72; } #coopStatus.ok { color:#3fb950; } #coopStatus.info { color:#79c0ff; }
+  #coopLobbyView { display:none; }
+  #coopCode { font-family:'Archivo Black'; font-size:38px; letter-spacing:.3em; color:#ffd97d; text-align:center;
+    background:#0d1117; border:1px dashed #30363d; border-radius:12px; padding:10px 6px 10px 16px; margin:8px 0 4px; user-select:all; }
+  #coopCopyHint { text-align:center; font-size:11px; color:#8b949e; margin-bottom:10px; }
+  #coopRoster { list-style:none; margin:0 0 12px; padding:0; display:flex; flex-direction:column; gap:6px; }
+  #coopRoster li { display:flex; align-items:center; gap:10px; background:#0d1117; border:1px solid #21262d; border-radius:10px; padding:8px 12px; font-size:13px; }
+  #coopRoster .dot { width:12px; height:12px; border-radius:50%; flex:0 0 auto; box-shadow:0 0 6px currentColor; }
+  #coopRoster .tag { margin-left:auto; font-size:10px; letter-spacing:.1em; color:#8b949e; text-transform:uppercase; font-weight:800; }
+  #coopRoster .tag.host { color:#ffd97d; }
+  #coopClose { position:absolute; top:8px; right:12px; background:none; border:none; color:#8b949e; font-size:22px; cursor:pointer; line-height:1; }
+  #coopClose:hover { color:#e6edf3; }
+
+  #teamChip { position:absolute; top:126px; right:18px; background:rgba(13,17,23,.82); border:1px solid rgba(88,166,255,.35);
+    border-radius:12px; padding:8px 14px; color:#79c0ff; font-size:11px; font-weight:800; letter-spacing:.08em;
+    text-transform:uppercase; text-align:right; display:none; pointer-events:auto; cursor:pointer; z-index:8; }
+  #teamChip b { display:block; font-family:'Archivo Black'; font-size:16px; color:#e6edf3; letter-spacing:.02em; }
+  #teamChatBtn { position:absolute; bottom:18px; right:18px; width:52px; height:52px; border-radius:50%; border:1px solid rgba(88,166,255,.45);
+    background:rgba(13,17,23,.85); color:#79c0ff; font-size:22px; cursor:pointer; z-index:8; display:none; }
+  #teamChatBox { position:absolute; bottom:80px; right:18px; width:min(320px, calc(100vw - 36px)); z-index:9;
+    background:rgba(13,17,23,.92); border:1px solid #30363d; border-radius:14px; padding:10px; display:none; }
+  #teamChatLog { max-height:180px; overflow-y:auto; font-size:12px; line-height:1.5; color:#e6edf3; margin-bottom:8px; }
+  #teamChatLog .who { color:#ffd97d; font-weight:700; }
+  #teamChatRow { display:flex; gap:6px; }
+  #teamChatInput { flex:1; background:#0d1117; border:1px solid #30363d; border-radius:8px; color:#e6edf3; padding:8px 10px; font:inherit; font-size:13px; outline:none; }
+  #teamChatInput:focus { border-color:#58a6ff; }
+
+  #netToast { position:absolute; top:70px; left:50%; transform:translateX(-50%); z-index:40; background:rgba(13,17,23,.92);
+    border:1px solid #30363d; border-left:3px solid #58a6ff; border-radius:10px; padding:8px 16px; color:#e6edf3;
+    font-size:13px; display:none; max-width:min(520px, 90vw); text-align:center; }
+  #netToast.warn { border-left-color:#ffd97d; } #netToast.bad { border-left-color:#f85149; } #netToast.good { border-left-color:#3fb950; }
+
+  @media (max-width: 700px) {
+    #teamChip { top:auto; bottom:84px; right:12px; }
+    #teamChatBtn { bottom:140px; }
+  }
+
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="gameCanvas" width="1152" height="720"></canvas>
+  <div class="cine-bar" id="cineBarTop"></div>
+  <div class="cine-bar" id="cineBarBottom"></div>
+  <div id="cineFlash"></div>
+  <div id="cineTitle" aria-hidden="true"><div class="kicker" id="cineKicker">CHAPTER 1</div><div class="title" id="cineTitleText">Day One</div></div>
   <div id="vignette"></div>
   <div id="crosshair" aria-hidden="true"></div>
   <div id="lookHint" aria-hidden="true">CLICK TO LOOK · WASD TO MOVE</div>
@@ -501,11 +579,57 @@
   </div>
 
   <!-- TITLE -->
+
+  <div id="coopPanel" role="dialog" aria-label="Co-op Shift lobby">
+    <button id="coopClose" aria-label="Close">×</button>
+    <div id="coopSetupView">
+      <h2>CO-OP SHIFT 👥</h2>
+      <div class="coop-sub">Team up with up to 3 fellow Associates. Share one quota per day — every task anyone ships counts. On GitHub Pages this runs peer-to-peer in your browsers; self-hosters can also <code>npm start</code> for a local server.</div>
+      <label for="coopName">Your name</label>
+      <input id="coopName" maxlength="16" placeholder="e.g. Dana from Accounting" autocomplete="off" spellcheck="false" autocapitalize="words">
+      <div class="coop-row">
+        <button class="coop-btn" id="coopCreateBtn">CREATE ROOM</button>
+      </div>
+      <label for="coopJoinCode" style="margin-top:14px">Join a room</label>
+      <input id="coopJoinCode" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" autocapitalize="characters" inputmode="text" enterkeyhint="go">
+      <div class="coop-row">
+        <button class="coop-btn ghost" id="coopJoinBtn">JOIN ROOM</button>
+      </div>
+      <div id="coopStatus"></div>
+    </div>
+    <div id="coopLobbyView">
+      <h2>WAITING ROOM</h2>
+      <div class="coop-sub">Share the room code. The shift starts when the host clocks everyone in.</div>
+      <div id="coopCode">····</div>
+      <div id="coopCopyHint">tap code to copy</div>
+      <ul id="coopRoster"></ul>
+      <div class="coop-row">
+        <button class="coop-btn" id="coopStartBtn">CLOCK IN TOGETHER ▸</button>
+      </div>
+      <div class="coop-row">
+        <button class="coop-btn ghost" id="coopReadyBtn">READY UP</button>
+        <button class="coop-btn ghost" id="coopLeaveBtn">LEAVE</button>
+      </div>
+      <div id="coopLobbyStatus" class="coop-sub" style="margin-top:8px"></div>
+    </div>
+  </div>
+
+  <div id="teamChip" title="Team quota — click to see who is connected">TEAM<b id="teamChipTasks">0 / 4</b></div>
+  <button id="teamChatBtn" title="Team chat">💬</button>
+  <div id="teamChatBox">
+    <div id="teamChatLog"></div>
+    <div id="teamChatRow">
+      <input id="teamChatInput" maxlength="140" placeholder="Message the team…" autocomplete="off" spellcheck="false">
+      <button class="coop-btn" id="teamChatSend" style="flex:0 0 auto;padding:8px 14px">Send</button>
+    </div>
+  </div>
+  <div id="netToast"></div>
   <div class="overlay" id="titleScreen">
     <div class="game-logo">SYNERGY<br><span class="accent">SURVIVAL</span></div>
     <div class="tagline">One employee. Zero job security. <em>Now with 100% more eye contact.</em></div>
     <div class="title-actions">
       <button class="btn" id="btnStart">CLOCK IN ▸</button>
+      <button class="btn secondary" id="btnCoop">👥 CO-OP SHIFT</button>
       <button class="btn secondary hidden" id="btnInstall">📲 INSTALL APP</button>
     </div>
     <div id="iosInstallHint">📲 Install on iOS: tap <b>Share</b> → <b>Add to Home Screen</b></div>
@@ -525,6 +649,7 @@
       <h1 class="warn" id="reviewTitle">END OF DAY 1</h1>
       <div class="sub">Performance Check-In · Chad Worthington III, VP of Vibes</div>
       <div id="reviewRows"></div>
+      <div class="review-row" id="reviewTeamRow" style="display:none"><span>Team tasks (co-op)</span><b id="reviewTeamTasks">0 / 0</b></div>
       <div class="headline" id="reviewHeadline">Local man still employed, sources confirm.</div>
       <div class="flavor" id="reviewFlavor"></div>
       <button class="btn" id="btnNextDay">START DAY 2 ▸</button>
@@ -537,6 +662,7 @@
       <h1 id="endTitle">YOU HAVE BEEN<br>OPTIMIZED.</h1>
       <div class="sub" id="endSub">Termination Notice · Form AI-404</div>
       <div id="endRows"></div>
+      <div class="review-row" id="endTeamRow" style="display:none"><span>Team tasks shipped</span><b id="endTeamTasks">0</b></div>
       <div class="flavor" id="endFlavor"></div>
       <button class="btn" id="btnRetry">BEG FOR JOB BACK ▸</button>
     </div>
@@ -555,6 +681,9 @@
 
 <script src="js/vendor/three.min.js"></script>
 <script src="js/game.js"></script>
+<script src="js/coop-room.js"></script>
+<script src="js/vendor/peerjs.min.js"></script>
+<script src="js/multiplayer.js"></script>
 <script src="js/game3d.js"></script>
 </body>
 </html>

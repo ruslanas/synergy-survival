@@ -1,3 +1,7 @@
 .http-server.log
 .http-server.pid
 session/
+node_modules/
+.local-server.log
+.local-server.pid
+co-op-lan-qr.png

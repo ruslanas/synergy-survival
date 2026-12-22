@@ -133,6 +133,46 @@ function locationName(loc) {
 }
 
 /* ---------------- Audio (procedural WebAudio) ---------------- */
+/* ---------------- Cinematic director (letterbox, chapter cards, grade) ---------------- */
+const Cine = {
+  bars: false,
+  titleTimer: 0,
+  fadeTimer: 0,
+  flash(strength = 0.85) {
+    if (typeof document === 'undefined') return;
+    document.body.classList.add('cinematic-flash');
+    setTimeout(() => document.body.classList.remove('cinematic-flash'), 90);
+  },
+  barsOn(on) {
+    this.bars = !!on;
+    if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('cinematic-bars', !!on);
+  },
+  title(kicker, text, holdMs = 1900) {
+    if (typeof document === 'undefined') return;
+    const k = document.getElementById('cineKicker');
+    const t = document.getElementById('cineTitleText');
+    const wrap = document.getElementById('cineTitle');
+    if (!k || !t || !wrap) return;
+    k.textContent = kicker; t.textContent = text;
+    wrap.classList.add('show');
+    clearTimeout(this.titleTimer);
+    this.titleTimer = setTimeout(() => wrap.classList.remove('show'), holdMs);
+  },
+  chapter(day, location) {
+    const names = { home: 'HOME · WFH', office: 'OMNICORP HQ', burger: 'BURGER LOCATION A', park: 'THE PARK', commute: 'ON THE ROAD' };
+    this.title('DAY ' + day, names[location] || String(location).toUpperCase(), 1700);
+    this.flash(0.5);
+  },
+  duck(amount, seconds = 1.2) {
+    this._duck = { amount, until: performance.now() + seconds * 1000 };
+    try { AudioSys.duckBed(amount, seconds); } catch (e) { /* audio not ready yet */ }
+  },
+  duckLevel(now) {
+    if (this._duck && now < this._duck.until) return this._duck.amount;
+    this._duck = null; return 0;
+  },
+};
+
 const AudioSys = (() => {
   let ac = null, muted = false;
   function ensure(){ if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (ac && ac.state === 'suspended') ac.resume(); return ac; }
@@ -156,11 +196,59 @@ const AudioSys = (() => {
     const g = a.createGain(); g.gain.value = vol;
     src.connect(g).connect(a.destination); src.start(t0);
   }
+  // Cinematic ambient bed: a low corporate-drone pad that ducks under dialogue.
+  // Started lazily on first user gesture (autoplay policy) and ducked by Cine.duck().
+  let bed = null, bedGain = null;
+  function startBed() {
+    const a = ensure(); if (!a || bed) return;
+    bed = a.createGain();
+    bedGain = a.createGain();
+    bed.gain.value = 0.0;
+    bedGain.gain.value = 1;
+    const freqs = [55, 82.4, 110, 164.8];
+    const oscs = [];
+    for (const f of freqs) {
+      const o = a.createOscillator(), og = a.createGain();
+      o.type = f < 100 ? 'sine' : 'triangle';
+      o.frequency.value = f;
+      o.detune.value = (Math.random() - 0.5) * 7;
+      og.gain.value = f < 100 ? 0.16 : 0.05;
+      o.connect(og).connect(bedGain);
+      o.start();
+      oscs.push(o);
+    }
+    // Slow filter sweep so the pad never sits still
+    const lp = a.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 0.7;
+    const lfo = a.createOscillator(), lfoGain = a.createGain();
+    lfo.frequency.value = 0.07; lfoGain.gain.value = 260;
+    lfo.connect(lfoGain).connect(lp.frequency);
+    lfo.start();
+    bedGain.connect(lp).connect(bed);
+    bed.connect(a.destination);
+    // Fade the bed in
+    bed.gain.setTargetAtTime(0.5, a.currentTime, 1.4);
+  }
+  function setBedLevel(v) {
+    if (!bed || !ac) return;
+    bed.gain.setTargetAtTime(v, ac.currentTime, 0.35);
+  }
   return {
-    unlock(){ ensure(); },
-    toggleMute(){ muted = !muted; return muted; },
+    unlock(){ ensure(); startBed(); },
+    toggleMute(){ muted = !muted; if (muted && bed) bed.gain.setTargetAtTime(0.0001, ac.currentTime, 0.1); else if (bed && ac) bed.gain.setTargetAtTime(0.5, ac.currentTime, 0.4); return muted; },
     isMuted(){ return muted; },
+    duckBed(level, seconds) {
+      if (!bed || !ac) return;
+      const target = Math.max(0.04, 0.5 * level);
+      bed.gain.cancelScheduledValues(ac.currentTime);
+      bed.gain.setTargetAtTime(target, ac.currentTime, 0.15);
+      if (seconds) bed.gain.setTargetAtTime(0.5, ac.currentTime + seconds, 0.8);
+    },
     sfx(name){
+      if (typeof Cine !== 'undefined' && Cine.duckLevel && Cine.duckLevel(performance.now()) > 0) {
+        // Duck banter, but never fully silence an action confirmation.
+        if (name !== 'click' && name !== 'stamp') { setBedLevel && setBedLevel(0.1); return; }
+      }
       switch (name) {
         case 'task':    tone(660,.12,'square',.12,880); tone(1320,.18,'sine',.14,null,.09); break;
         case 'click':   tone(900,.05,'square',.08); break;
@@ -183,6 +271,7 @@ const AudioSys = (() => {
         case 'jiggle':  tone(1100,.04,'square',.08); tone(1350,.04,'square',.08,null,.07); tone(1100,.04,'square',.08,null,.14); break;
         case 'vacuum':  tone(90,.3,'sawtooth',.12,70); tone(180,.25,'square',.06,140,.05); break;
         case 'bonk':    tone(180,.1,'square',.16,120); noise(.08,.12); break;
+        case 'meow':    tone(540,.13,'sine',.13,760); tone(760,.17,'sine',.11,500,.11); break;
         case 'burger':  tone(392,.1,'triangle',.14,523); tone(659,.16,'triangle',.12,784,.09); break;
         case 'bike':    tone(980,.05,'square',.08); tone(1320,.08,'square',.07,980,.08); break;
       }
@@ -894,6 +983,8 @@ const state = {
   vacuum: null,           // robo-vacuum wandering the apartment
   vacuumCooldown: 0,
   vacuumPenaltyCooldown: 0,
+  cat: null,              // roaming housecat (bed at 5.0, 0.85)
+  catMeowCooldown: 0,
   mower: null,           // robotic lawn mower roaming the park
   mowerCooldown: 0,
   mowerPenaltyCooldown: 0,
@@ -907,6 +998,7 @@ const state = {
   shake: 0,
   aiSpawnT: 0,
 };
+window.__SS_STATE__ = state;
 
 /* ---------------- Level layout ---------------- */
 function buildOffice() {
@@ -1008,6 +1100,78 @@ function spawnVacuum() {
   AudioSys.sfx('vacuum');
 }
 
+const CAT_HOME = { x: 5.0, y: 0.85 };
+function spawnCat() {
+  // The cat wakes up and picks somewhere to nap. Eventually it goes home.
+  const spot = randomHomeSpot();
+  state.cat = {
+    x: CAT_HOME.x, y: CAT_HOME.y,
+    tx: spot.x, ty: spot.y,
+    speed: 1.05,
+    mode: 'walk',     // walk | nap
+    napT: 0,
+    naps: 0,
+    dir: 1,
+    phase: Math.random() * Math.PI * 2,
+    bumpT: 0,
+  };
+}
+
+function updateCat(dt) {
+  state.catMeowCooldown = Math.max(0, state.catMeowCooldown - dt);
+  if (!state.cat) {
+    // Occasionally decides it's not a cat bed kind of day
+    if (Math.random() < dt * 0.045) spawnCat();
+    return;
+  }
+  const c = state.cat;
+  if (c.mode === 'nap') {
+    c.napT -= dt;
+    if (c.napT <= 0) {
+      // Either head home or find a new sunbeam
+      const backHome = c.x !== CAT_HOME.x || c.y !== CAT_HOME.y ? Math.random() < 0.45 : false;
+      if (backHome || c.naps >= 2) { c.tx = CAT_HOME.x; c.ty = CAT_HOME.y; }
+      else { const s = randomHomeSpot(); c.tx = s.x; c.ty = s.y; }
+      c.naps = (c.naps || 0) + 1;
+      c.mode = 'walk';
+      c.dir = c.tx >= c.x ? 1 : -1;
+    }
+    return;
+  }
+  c.bumpT = Math.max(0, c.bumpT - dt);
+  const dx = c.tx - c.x, dy = c.ty - c.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.25) {
+    c.mode = 'nap';
+    c.napT = 3.5 + Math.random() * 4.5;
+    return;
+  }
+  if (c.bumpT > 0) return;
+  const step = c.speed * dt;
+  const nx = c.x + (dx / d) * step, ny = c.y + (dy / d) * step;
+  const res = collide(c.x, c.y, nx, ny, 0.2, state.homeObstacles);
+  const moved = Math.hypot(res.nx - c.x, res.ny - c.y);
+  c.x = clamp(res.nx, 0.4, HOME_W - 0.4); c.y = clamp(res.ny, 0.4, HOME_H - 0.4);
+  c.dir = dx >= 0 ? 1 : -1;
+  if (moved < step * 0.35) {
+    // Booped into furniture: sit down dramatically for a moment, then reroute.
+    c.bumpT = 0.8;
+    const t = randomHomeSpot(c.x, c.y, 2.5);
+    c.tx = t.x; c.ty = t.y;
+    if (Math.random() < 0.4 && state.catMeowCooldown <= 0) {
+      state.catMeowCooldown = 6;
+      AudioSys.sfx('meow');
+    }
+  }
+  // Meow if the player walks into the cat's personal space
+  const pd = Math.hypot(state.player.x - c.x, state.player.y - c.y);
+  if (pd < 0.5 && state.catMeowCooldown <= 0) {
+    state.catMeowCooldown = 4;
+    AudioSys.sfx('meow');
+    floater(c.x, c.y - 0.5, 'mrrp.', '#f9a8d4');
+  }
+}
+
 function spawnLawnMower() {
   state.mower = {
     x: 9.2, y: 9.0,
@@ -1085,6 +1249,7 @@ function isEmployeeAtDesk(desk, radius = 1.55) {
 /* ---------------- Day / run control ---------------- */
 function resetRun() {
   state.day = 1; state.security = 60; state.energy = 100; state.automation = 0;
+  state._coopRunOverSent = false;
   state.totalTasks = 0; state.remoteTasks = 0; state.taxiRides = 0; state.coffeeCups = 0; state.quotasMet = 0;
   state.burgersEaten = 0; state.deliveries = 0; state.parkVisits = 0;
   buildOffice(); buildHome(); buildBurger(); buildPark();
@@ -1094,6 +1259,7 @@ function resetRun() {
 function startDay(day, fresh = false) {
   clearKeys();
   WorkScreen.hide();
+  Cine.chapter(day, 'home');
   state.day = day; state.dayTime = 0; state.aiSpawnT = 0; state.rtoTimer = 0;
   state.location = 'home';
   state.commute = null;
@@ -1104,6 +1270,7 @@ function startDay(day, fresh = false) {
   state.chatZoom = 0;
   view.camSnap = true;
   state.quota = 3 + day;               // Day1:4 ... Day5:8
+  if (window.CoopNet && CoopNet.noteLocalDayAdvance) CoopNet.noteLocalDayAdvance();
   state.tasksDone = 0;
   state.player.x = 4; state.player.y = 4.6; state.player.moving = false; state.player.bob = 0;
   state.player.yaw = 0; state.player.pitch = 0; // face the home desk
@@ -1115,6 +1282,8 @@ function startDay(day, fresh = false) {
   state.vacuum = null;
   state.vacuumCooldown = 0;
   state.vacuumPenaltyCooldown = 0;
+  state.cat = null;
+  state.catMeowCooldown = 0;
   state.mower = null;
   state.mowerCooldown = 6;
   state.mowerPenaltyCooldown = 0;
@@ -1146,6 +1315,8 @@ function startCommute(to) {
   clearKeys();
   releasePointerLook();
   clearSeating();
+  Cine.barsOn(true);
+  Cine.title('ON THE ROAD', to === 'office' ? 'TO THE OFFICE' : 'HEADING HOME', 1500);
   const from = state.location;
   state.location = 'commute';
   state.taxiRides++;
@@ -1170,6 +1341,8 @@ function startBikeRide(to, delivery = false) {
   clearKeys();
   releasePointerLook();
   clearSeating();
+  Cine.barsOn(true);
+  Cine.title(delivery ? 'BICYCLE DELIVERY' : 'BICYCLE', to === 'park' ? 'TO THE PARK' : (to === 'burger' ? 'TO BURGER LOCATION A' : (to === 'home' ? 'HEADING HOME' : 'TO THE OFFICE')), 1500);
   const from = state.location;
   state.location = 'commute';
   state.particles.length = 0; state.floaters.length = 0;
@@ -1203,6 +1376,7 @@ function arriveAt(dest) {
   state.location = dest;
   state.commute = null;
   state.tapTarget = null;
+  Cine.chapter(state.day, dest);
   view.camSnap = true;
   state.taxiCooldown = wasBike ? 0 : 4;
   state.rtoTimer = 0;
@@ -1276,20 +1450,41 @@ function endOfDay() {
     ${row('Burgers / bicycle deliveries', `${state.burgersEaten} 🍔 · ${state.deliveries} 🚲`)}
     ${row('Park visits', `${state.parkVisits} 🌳`)}
     ${row('Quotas met', `${state.quotasMet} / ${state.day}`)}`;
+  const teamRow = document.getElementById('reviewTeamRow');
+  if (teamRow) {
+    if (window.CoopNet && CoopNet.isActive()) {
+      teamRow.style.display = 'flex';
+      const tt = document.getElementById('reviewTeamTasks');
+      if (tt) tt.textContent = `${CoopNet.teamTasks()} / ${CoopNet.teamQuota()} shipped by the team`;
+    } else {
+      teamRow.style.display = 'none';
+    }
+  }
   document.getElementById('reviewHeadline').textContent = HEADLINES[(Math.random()*HEADLINES.length)|0];
   document.getElementById('reviewFlavor').textContent = REVIEW_FLAVOR[(Math.random()*REVIEW_FLAVOR.length)|0];
-  document.getElementById('btnNextDay').textContent = runOver ? 'FACE FINAL VERDICT ▸' : `START DAY ${state.day + 1} ▸`;
+  {
+    const nextBtn = document.getElementById('btnNextDay');
+    const coop = window.CoopNet && CoopNet.isActive && CoopNet.isActive();
+    if (coop && !CoopNet.isRoomHost()) { nextBtn.textContent = 'WAITING FOR HOST…'; nextBtn.disabled = true; }
+    else { nextBtn.disabled = false; nextBtn.textContent = runOver ? 'FACE FINAL VERDICT ▸' : `START DAY ${state.day + 1} ▸`; }
+  }
   document.getElementById('reviewScreen').classList.remove('hidden');
+  Cine.barsOn(true);
   AudioSys.sfx('stamp');
 }
 function row(k, v) { return `<div class="review-row"><span>${k}</span><b>${v}</b></div>`; }
 
 function endRun(kind) { // 'fired' | 'replaced' | 'win'
+  if (!state._coopRunOverSent && window.CoopNet && CoopNet.isActive()) {
+    state._coopRunOverSent = true;
+    CoopNet.onDayAdvanced(state.day, { resetQuota: false, runOver: true, kind });
+  }
   clearKeys();
   releasePointerLook();
   clearSeating();
   WorkScreen.hide();
   state.screen = 'end'; showHUD(false); hideAllOverlays();
+  Cine.flash(0.9); Cine.barsOn(false);
   const t = document.getElementById('endTitle'), s = document.getElementById('endSub'), f = document.getElementById('endFlavor');
   if (kind === 'win') {
     t.textContent = 'EMPLOYEE OF THE MONTH'; t.className = 'good';
@@ -1303,6 +1498,16 @@ function endRun(kind) { // 'fired' | 'replaced' | 'win'
     t.innerHTML = 'YOU HAVE BEEN<br>LET GO.'; t.className = 'bad';
     s.textContent = 'Termination Notice · Form HR-666';
     f.textContent = ENDING_FLAVOR_FIRED; AudioSys.sfx('fired');
+  }
+  const endTeamRow = document.getElementById('endTeamRow');
+  if (endTeamRow) {
+    if (window.CoopNet && CoopNet.isActive()) {
+      endTeamRow.style.display = 'flex';
+      const tt = document.getElementById('endTeamTasks');
+      if (tt) tt.textContent = `${CoopNet.teamTasks()} shipped together`;
+    } else {
+      endTeamRow.style.display = 'none';
+    }
   }
   document.getElementById('endRows').innerHTML = `
     ${row('Days survived', `${state.day} / ${MAX_DAY}`)}
@@ -1325,6 +1530,13 @@ function endRun(kind) { // 'fired' | 'replaced' | 'win'
   } catch (e) {}
 }
 
+window.endRun = endRun;
+window.__SS_COOP = {
+  startDay: (d) => { hideAllOverlays(); startDay(d); },
+  startCoopRun: () => { AudioSys.sfx('dayStart'); Cine.barsOn(false); hideAllOverlays(); resetRun(); },
+  log: (msg, kind) => logLine(msg, kind || 'ai'),
+  refreshHUD: () => updateHUD(),
+};
 /* ---------------- HUD helpers ---------------- */
 function showHUD(v) { document.getElementById('hud').style.display = v ? 'block' : 'none'; }
 function hideAllOverlays() {
@@ -1390,7 +1602,7 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 /* ---------------- Input (Keyboard + Mouse-look + Touch) ---------------- */
 const keys = {};
 const touchInput = { active: false, pointerId: null, mx: 0, my: 0 };
-const lookInput = { touchId: null, lastX: 0, lastY: 0 };
+const lookInput = { touchId: null, lastX: 0, lastY: 0, downX: 0, downY: 0, downT: 0, moved: false };
 const FPV_LOOK_SENSITIVITY = 0.0022;
 let controlsCollapsed = false;
 try { controlsCollapsed = localStorage.getItem('synergy_controls_collapsed') === '1'; } catch (e) {}
@@ -1529,10 +1741,18 @@ canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch') {
       lookInput.touchId = e.pointerId;
       lookInput.lastX = e.clientX; lookInput.lastY = e.clientY;
+      lookInput.downX = e.clientX; lookInput.downY = e.clientY;
+      lookInput.moved = false;
+      lookInput.downT = performance.now();
       if (canvas.setPointerCapture) try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     } else if (document.pointerLockElement === canvas) {
       if (state.nearTarget && state.chatFocus <= 0.2) tryInteract();
     } else if (canvas.requestPointerLock) {
+      // Desktop without pointer lock: treat the click as a tap-to-walk target.
+      if (window.Game3D && Game3D.screenToGround) {
+        const hit = Game3D.screenToGround(e.clientX, e.clientY);
+        if (hit) state.tapTarget = { x: hit.ix, y: hit.iy, autoInteract: true };
+      }
       try {
         const lockResult = canvas.requestPointerLock();
         if (lockResult && lockResult.catch) lockResult.catch(() => updateLookHint());
@@ -1552,6 +1772,7 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (!isFirstPerson() || e.pointerType !== 'touch' || e.pointerId !== lookInput.touchId) return;
   e.preventDefault();
+  if (Math.hypot(e.clientX - lookInput.downX, e.clientY - lookInput.downY) > 12) lookInput.moved = true;
   rotateFirstPerson((e.clientX - lookInput.lastX) * 1.35, (e.clientY - lookInput.lastY) * 1.35);
   lookInput.lastX = e.clientX; lookInput.lastY = e.clientY;
 });
@@ -1561,7 +1782,14 @@ document.addEventListener('mousemove', e => {
 });
 const endLookTouch = e => {
   if (e.pointerId !== lookInput.touchId) return;
+  const wasTap = !lookInput.moved && (performance.now() - lookInput.downT) < 350;
+  const sx = lookInput.downX, sy = lookInput.downY;
   lookInput.touchId = null;
+  if (wasTap && isFirstPerson() && state.screen === 'playing' && state.location !== 'commute'
+      && window.Game3D && Game3D.screenToGround) {
+    const hit = Game3D.screenToGround(sx, sy);
+    if (hit) state.tapTarget = { x: hit.ix, y: hit.iy, autoInteract: true };
+  }
 };
 canvas.addEventListener('pointerup', endLookTouch);
 canvas.addEventListener('pointercancel', endLookTouch);
@@ -1838,6 +2066,7 @@ function tryInteract() {
       state.chatPartner = w;
       state.chatLine = w.line;
       w.chatFreeze = 2.6;
+      Cine.duck(0.7, 2.6);
       floater(p.x, p.y - 0.5, '+4 security (solidarity)', '#3fb950');
       AudioSys.sfx('chat');
       logLine(`${w.name}, ${w.role}: ${w.line}`, 'good');
@@ -1971,6 +2200,7 @@ function tryInteract() {
       state.chatPartner = c;
       state.chatLine = CHITCHAT[(Math.random() * CHITCHAT.length) | 0];
       c.chatFreeze = 2.6;            // freeze them mid-floor for the chat
+      Cine.duck(0.7, 2.6);
       floater(p.x, p.y - 0.5, '+5 security', '#3fb950'); AudioSys.sfx('chat');
       logLine(state.chatLine, 'good');
       break;
@@ -1991,6 +2221,7 @@ function completeTask(task) {
   burst(s.x, s.y - 30, '#ffd97d', 14);
   logLine(TASK_QUIPS[(Math.random()*TASK_QUIPS.length)|0], 'good');
   AudioSys.sfx('task');
+  if (window.CoopNet) CoopNet.onLocalTaskCompleted(1);
   // Respawn a new task elsewhere shortly (in-game timer, pauses & resets cleanly)
   state.respawnTimers.push(1.2);
 }
@@ -2005,7 +2236,42 @@ function completeHomeTask() {
   burst(s.x, s.y - 30, '#c4b5fd', 14);
   logLine(REMOTE_TASK_QUIPS[(Math.random() * REMOTE_TASK_QUIPS.length) | 0], 'good');
   AudioSys.sfx('task');
+  if (window.CoopNet) CoopNet.onLocalTaskCompleted(1);
   state.homeTaskRespawn = 1.0;
+}
+
+/* ---------------- Film grade (2D path) ---------------- */
+let grainPattern = null;
+function drawFilmGrade(c, w, h) {
+  // Teal→warm split-tone wash
+  const g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(38, 78, 96, 0.16)');   // cool top
+  g.addColorStop(0.55, 'rgba(20, 22, 28, 0.05)');
+  g.addColorStop(1, 'rgba(84, 46, 18, 0.20)');   // warm floor
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  // Animated grain from a pre-rendered noise tile
+  if (!grainPattern) {
+    const n = document.createElement('canvas');
+    n.width = n.height = 128;
+    const nctx = n.getContext('2d');
+    const img = nctx.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 110 + Math.random() * 145;
+      img.data[i] = img.data[i+1] = img.data[i+2] = v; img.data[i+3] = 255;
+    }
+    nctx.putImageData(img, 0, 0);
+    grainPattern = c.createPattern ? c.createPattern(n, 'repeat') : null;
+    if (!grainPattern) return;
+  }
+  if (grainPattern) {
+    c.save();
+    c.globalAlpha = 0.055;
+    c.translate((Math.random() * 128) | 0, (Math.random() * 128) | 0);
+    c.fillStyle = grainPattern;
+    c.fillRect(-128, -128, w + 256, h + 256);
+    c.restore();
+  }
 }
 
 /* ---------------- Update loop ---------------- */
@@ -2013,6 +2279,7 @@ let lastTime = 0;
 function frame(t) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (t - lastTime) / 1000 || 0.016); lastTime = t;
+  if (window.CoopNet) CoopNet.frame(dt);
   if (state.screen === 'playing') update(dt);
   render();
 }
@@ -2047,6 +2314,7 @@ function update(dt) {
 
   // --- Robotaxi commute update ---
   if (state.location === 'commute' && state.commute) {
+    if (!Cine.bars) Cine.barsOn(true);
     const c = state.commute;
     c.elapsed += dt;
     const isBike = c.mode === 'bike';
@@ -2056,6 +2324,7 @@ function update(dt) {
       arriveAt(c.to);
     }
   } else {
+    if (Cine.bars) Cine.barsOn(false);
     // --- movement (keyboard + virtual joystick + tap-to-walk) ---
     const fpv = isFirstPerson();
     let mx = 0, my = 0, fpvForward = 0, fpvStrafe = 0;
@@ -2086,7 +2355,6 @@ function update(dt) {
     }
     const speed = p.speed * (state.energy < 20 ? 0.62 : 1);
     const g = activeGrid();
-    if (fpv) state.tapTarget = null;
     const inputMag = fpv ? Math.hypot(fpvStrafe, fpvForward) : Math.hypot(mx, my);
     if (state.seated) p.moving = false;
     else if (inputMag > 0.08) {
@@ -2111,7 +2379,7 @@ function update(dt) {
       ({ nx, ny } = collide(p.x, p.y, nx, ny, 0.32));
       p.x = clamp(nx, 0.6, g.w - 0.6); p.y = clamp(ny, 0.6, g.h - 0.6);
       p.moving = true; p.bob += dt * 11 * throttle;
-    } else if (!fpv && state.tapTarget) {
+    } else if (state.tapTarget) {
       const dx = state.tapTarget.x - p.x, dy = state.tapTarget.y - p.y;
       const dist = Math.hypot(dx, dy);
       if (dist < 0.25) {
@@ -2151,6 +2419,8 @@ function update(dt) {
 
   // --- RTO telecommuting pressure while at home ---
   if (state.location === 'home') {
+    // House cat: naps in its bed, occasionally roams the apartment
+    updateCat(dt);
     // Robo-vacuum menace: spawns occasionally, bumps into you, homes in inches away from cables
     state.vacuumCooldown = Math.max(0, state.vacuumCooldown - dt);
     state.vacuumPenaltyCooldown = Math.max(0, state.vacuumPenaltyCooldown - dt);
@@ -2495,7 +2765,9 @@ function render() {
 
   if (state.location === 'commute' && state.commute) {
     renderCommute();
+    // Cinematic grade on the full-screen road scenes too
     ctx.restore();
+    drawFilmGrade(ctx, view.cw, view.ch);
     ctx.restore();
     return;
   }
@@ -2516,8 +2788,8 @@ function render() {
     drawParkedRobotaxi(-0.85, 6.5);
   }
 
-  // Subtle tap-to-walk destination indicator
-  if (state.tapTarget && state.screen === 'playing') {
+  // Subtle tap-to-walk destination indicator (2D renderer only; 3D draws its own marker)
+  if (state.tapTarget && state.screen === 'playing' && !isFirstPerson()) {
     const ts = isoToScreen(state.tapTarget.x, state.tapTarget.y);
     const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 160);
     ctx.strokeStyle = `rgba(255,217,125,${0.7 * pulse})`;
@@ -2544,6 +2816,7 @@ function render() {
     const lamp = homeLampPos();
     drawables.push({ depth: lamp.x + lamp.y + 0.01, draw: drawFloorLamp });
     if (state.vacuum) drawables.push({ depth: state.vacuum.x + state.vacuum.y + 0.01, draw: () => drawVacuum(state.vacuum) });
+    if (state.cat) drawables.push({ depth: state.cat.x + state.cat.y + 0.005, draw: () => drawCat(state.cat) });
   } else if (state.location === 'burger') {
     for (const o of state.burgerObstacles) {
       if (o.plant) drawables.push({ depth: o.x + o.y, draw: () => drawPlant(o) });
@@ -2578,6 +2851,11 @@ function render() {
     for (const c of state.coworkers) drawables.push({ depth: c.x + c.y + 0.02, draw: () => drawPerson(c.x, c.y, c.hue, c.name, false, c.bob) });
     if (state.walker) drawables.push({ depth: state.walker.x + state.walker.y + 0.02, draw: () => drawWalker(state.walker) });
   }
+  if (window.CoopNet) {
+    for (const entry of CoopNet.peerDrawList()) {
+      drawables.push({ depth: entry.depth, draw: () => CoopNet.drawPeer2D(entry.peer, entry.r) });
+    }
+  }
   const p = state.player;
   drawables.push({ depth: p.x + p.y + 0.02, draw: () => drawPerson(p.x, p.y, 32, 'YOU', true, p.bob) });
   drawables.sort((a, b) => a.depth - b.depth);
@@ -2602,6 +2880,9 @@ function render() {
   }
   ctx.globalAlpha = 1;
   ctx.restore(); // end world camera
+
+  // Cinematic grade: teal shadows / warm highlights + subtle grain
+  drawFilmGrade(ctx, view.cw, view.ch);
 
   // Chat focus dim: darken edges for a quiet two-shot feel
   if (state.chatZoom > 0.01) {
@@ -2797,8 +3078,22 @@ function drawParkPond(o) {
   ctx.fillStyle = 'rgba(0,0,0,.28)'; ellipse(s.x, s.y + 8, 53, 18); ctx.fill();
   ctx.fillStyle = '#77a66d'; ellipse(s.x, s.y, 56, 25); ctx.fill();
   ctx.fillStyle = '#3c88b8'; ellipse(s.x, s.y - 2, 50, 21); ctx.fill();
-  ctx.strokeStyle = `rgba(200,240,255,${0.4 + 0.2 * Math.sin(performance.now() / 350)})`;
-  ctx.lineWidth = 1.5; ellipse(s.x, s.y - 2, 38, 13); ctx.stroke();
+  // Radial ripple rings rolling outward across the pond
+  const t = performance.now() / 1000;
+  for (let i = 0; i < 3; i++) {
+    const phase = (t * 0.45 + i / 3) % 1;
+    const rx = 8 + phase * 38, ry = 3.5 + phase * 15;
+    ctx.strokeStyle = `rgba(200,240,255,${0.42 * (1 - phase)})`;
+    ctx.lineWidth = 1.6;
+    ellipse(s.x, s.y - 2, rx, ry); ctx.stroke();
+  }
+  // Faint drifting highlight bands on the surface
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 4;
+  for (const [dy, ph] of [[-7, 0], [-2, 1.9], [3, 3.7]]) {
+    const wob = Math.sin(t * 1.3 + ph) * 6;
+    ctx.beginPath(); ctx.ellipse(s.x + wob, s.y - 2 + dy, 30, 3.2, 0, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+  }
   // Two ducks with strong opinions about bread.
   for (const [dx, dy] of [[-15, -4], [16, 3]]) {
     ctx.fillStyle = '#f4f1de'; ellipse(s.x + dx, s.y + dy, 7, 4); ctx.fill();
@@ -2963,28 +3258,49 @@ function drawBookshelf(o) {
 }
 function drawCatBed(o) {
   const s = isoToScreen(o.x, o.y);
-  const t = performance.now() / 1000;
   ctx.fillStyle = 'rgba(0,0,0,.28)'; ellipse(s.x, s.y + 4, 22, 8); ctx.fill();
   // Round bolster bed
   ctx.fillStyle = '#8a5a44'; ellipse(s.x, s.y - 2, 17, 8); ctx.fill();
   ctx.fillStyle = '#c9a184'; ellipse(s.x, s.y - 3, 11.5, 5); ctx.fill();
-  // Sleeping cat: loaf with tail and slow-breathing rise
-  const breathe = 1 + Math.sin(t * 1.6) * 0.07;
+}
+function drawCat(c) {
+  const s = isoToScreen(c.x, c.y);
+  const loaf = c.mode === 'nap';
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ellipse(s.x, s.y + 3, 10, 5); ctx.fill();
+  if (loaf) {
+    const breathe = 1 + Math.sin(performance.now() / 1000 * 1.6) * 0.07;
+    ctx.fillStyle = '#2e2a28';
+    ellipse(s.x, s.y - 4.5, 9.5 * breathe, 5.5 * breathe); ctx.fill();
+    ctx.beginPath(); ctx.arc(s.x - 8.5, s.y - 7, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s.x - 10.6, s.y - 9.1); ctx.lineTo(s.x - 9.4, s.y - 11.9); ctx.lineTo(s.x - 8, s.y - 9.3); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s.x - 7.2, s.y - 9.7); ctx.lineTo(s.x - 5.8, s.y - 12.1); ctx.lineTo(s.x - 4.6, s.y - 9.3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#2e2a28'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(s.x + 3, s.y - 2.5, 6.5, Math.PI * 0.15, Math.PI * 0.95); ctx.stroke();
+    return;
+  }
+  // Walking cat: tail up, legs bob, heading flips the sprite horizontally.
+  const t = performance.now() / 1000;
+  const leg = Math.sin(t * 10 + c.phase) * 2.2;
+  const flip = c.dir < 0 ? -1 : 1;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.scale(flip, 1);
+  // Body
   ctx.fillStyle = '#2e2a28';
-  ellipse(s.x, s.y - 6, 9.5 * breathe, 5.5 * breathe); ctx.fill();
-  ctx.beginPath(); ctx.arc(s.x - 8.5, s.y - 8.5, 3.4, 0, Math.PI * 2); ctx.fill();
+  ellipse(0, -7, 9.5, 4.6); ctx.fill();
+  // Head
+  ctx.beginPath(); ctx.arc(7.5, -10.5, 3.4, 0, Math.PI * 2); ctx.fill();
   // Ears
-  ctx.beginPath(); ctx.moveTo(s.x - 10.6, s.y - 10.6); ctx.lineTo(s.x - 9.4, s.y - 13.4); ctx.lineTo(s.x - 8, s.y - 10.8); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(s.x - 7.2, s.y - 11.2); ctx.lineTo(s.x - 5.8, s.y - 13.6); ctx.lineTo(s.x - 4.6, s.y - 10.8); ctx.closePath(); ctx.fill();
-  // Tail curled round the front
-  ctx.strokeStyle = '#2e2a28'; ctx.lineWidth = 2.4;
-  ctx.beginPath(); ctx.arc(s.x + 3, s.y - 4, 6.5, Math.PI * 0.15, Math.PI * 0.95); ctx.stroke();
-  // Tiny "z"s floating up
-  ctx.fillStyle = 'rgba(230,220,255,.8)'; ctx.font = '700 7px Inter'; ctx.textAlign = 'center';
-  const dz = (t * 0.6) % 1;
-  ctx.globalAlpha = 0.75 * (1 - dz);
-  ctx.fillText('z', s.x + 9 + dz * 5, s.y - 14 - dz * 10);
-  ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.moveTo(5.6, -12.6); ctx.lineTo(6.5, -15.2); ctx.lineTo(7.9, -12.9); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(8.6, -12.9); ctx.lineTo(9.6, -15.3); ctx.lineTo(10.6, -12.4); ctx.closePath(); ctx.fill();
+  // Tail, held high with a soft curl
+  ctx.strokeStyle = '#2e2a28'; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(-8.5, -8); ctx.quadraticCurveTo(-13, -13 + Math.sin(t * 3) * 1.5, -11, -16); ctx.stroke();
+  // Legs
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(-4, -4); ctx.lineTo(-4 + leg, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(4, -4); ctx.lineTo(4 - leg, 0); ctx.stroke();
+  ctx.restore();
 }
 function drawAcousticPanels() {
   const p = homeAcousticPanels();
@@ -3549,9 +3865,10 @@ function roundRect(x, y, w, h, r) {
 /* ---------------- UI wiring ---------------- */
 document.getElementById('btnStart').addEventListener('click', () => {
   AudioSys.unlock(); AudioSys.sfx('dayStart');
+  Cine.barsOn(false);
   hideAllOverlays(); resetRun();
 });
-document.getElementById('btnRetry').addEventListener('click', () => { AudioSys.sfx('click'); hideAllOverlays(); resetRun(); });
+document.getElementById('btnRetry').addEventListener('click', () => { AudioSys.sfx('click'); Cine.barsOn(false); hideAllOverlays(); resetRun(); });
 document.getElementById('btnResume').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
 document.getElementById('btnPause').addEventListener('click', () => { AudioSys.sfx('click'); togglePause(); });
 document.getElementById('controlsToggle').addEventListener('click', () => toggleControls());
@@ -3560,11 +3877,15 @@ document.getElementById('btnMute').addEventListener('click', (e) => {
   const m = AudioSys.toggleMute(); e.currentTarget.textContent = m ? '🔇' : '🔊';
 });
 document.getElementById('btnNextDay').addEventListener('click', () => {
+  const coop = window.CoopNet && CoopNet.isActive && CoopNet.isActive();
+  if (coop && !CoopNet.isRoomHost() && !(CoopNet.consumeAutoAdvance && CoopNet.consumeAutoAdvance())) return; // host advances the team
   AudioSys.sfx('stamp');
+  Cine.barsOn(false);
   if (state.automation >= 100) endRun('replaced');
   else if (state.security <= 0) endRun('fired');
   else if (state.day >= MAX_DAY) endRun('win');
   else {
+    if (window.CoopNet && CoopNet.isActive()) CoopNet.onDayAdvanced(state.day + 1, { resetQuota: true, runOver: false });
     hideAllOverlays(); startDay(state.day + 1);
   }
 });

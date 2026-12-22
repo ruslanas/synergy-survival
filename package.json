@@ -1,0 +1,19 @@
+{
+  "name": "synergy-survival",
+  "version": "1.1.0",
+  "description": "A first-person office survival satire. You are a \"Synergy Associate\" at OmniCorp Dynamics. An AI called SYNTH-E has been installed to \"help\". Survive 5 workdays. Now with co-op multiplayer.",
+  "private": true,
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/server.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ruslanas/synergy-survival.git"
+  },
+  "keywords": ["game", "survival", "satirical", "multiplayer", "co-op"],
+  "homepage": "https://ruslanas.github.io/synergy-survival/#",
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

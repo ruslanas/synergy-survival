@@ -255,12 +255,70 @@ const Game3D = (() => {
     for (const y of [0.68, 0.8]) box(g, 0.98, 0.025, 0.02, 0xc38b52, 0, y, -0.175);
     return g;
   }
+  const POND_VERT = `
+varying vec2 vUv;
+varying vec3 vWorldPos;
+void main() {
+  vUv = uv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+  // Rippled pond surface: concentric rings from a moving "drop" origin plus a fine
+  // directional chop, shaded with a cheap fresnel-ish view-facing term.
+  const POND_FRAG = `
+uniform float uTime;
+uniform vec3 uCamPos;
+varying vec2 vUv;
+varying vec3 vWorldPos;
+void main() {
+  vec2 p = vUv - 0.5;
+  float t = uTime;
+  // Layered ripples: two expanding drop rings + one ambient swell.
+  float d1 = length(p - vec2(0.18 * sin(t * 0.6), 0.12 * cos(t * 0.5)));
+  float d2 = length(p - vec2(-0.22 * cos(t * 0.45), -0.15 * sin(t * 0.7)));
+  float ring1 = sin(d1 * 34.0 - t * 2.6) * exp(-d1 * 2.6);
+  float ring2 = sin(d2 * 27.0 - t * 2.1 + 1.7) * exp(-d2 * 2.9);
+  float swell = sin((p.x * 9.0 + p.y * 6.0) + t * 1.6) * 0.35;
+  float h = ring1 * 0.75 + ring2 * 0.6 + swell * 0.35;
+  vec3 deep = vec3(0.055, 0.23, 0.38);
+  vec3 shallow = vec3(0.36, 0.66, 0.82);
+  vec3 col = mix(deep, shallow, clamp(0.5 + h * 0.55, 0.0, 1.0));
+  // View-dependent fresnel: edges reflect more sky than the center.
+  vec3 viewDir = normalize(uCamPos - vWorldPos);
+  float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 3.0);
+  col = mix(col, vec3(0.72, 0.83, 0.88), fresnel * 0.55);
+  // Sparkle where ripple crests catch the light
+  float crest = smoothstep(0.55, 0.95, h);
+  col += vec3(0.55, 0.72, 0.78) * crest * 0.75;
+  // Fake specular glint that sweeps across the surface
+  float glint = pow(max(0.0, sin((p.x * 6.0 + p.y * 3.0) + t * 0.9)), 18.0);
+  col += vec3(0.7, 0.85, 0.9) * glint * 0.5;
+  gl_FragColor = vec4(col, 0.94);
+}`;
+  function makePondWater() {
+    const geo = new T.CircleGeometry(1.02, 40);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new T.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uCamPos: { value: new T.Vector3() } },
+      vertexShader: POND_VERT,
+      fragmentShader: POND_FRAG,
+      transparent: true,
+      depthWrite: false,
+    });
+    const mesh = new T.Mesh(geo, mat);
+    mesh.scale.set(1, 1, 0.72);
+    mesh.position.y = 0.125;
+    mesh.name = 'pondWater';
+    return mesh;
+  }
   function makeParkPond() {
     const g = new T.Group();
     const rim = cylinder(g, 1.15, 1.22, 0.12, 0x77a66d, 0, 0.04, 0, 28);
     rim.scale.z = 0.72;
-    const water = cylinder(g, 1.02, 1.02, 0.08, 0x3c88b8, 0, 0.12, 0, 28, { transparent: true, opacity: 0.82, roughness: 0.25 });
-    water.scale.z = 0.72;
+    const water = makePondWater();
+    g.add(water);
+    g.userData.water = water;
     for (const [x, z] of [[-0.32, -0.08], [0.35, 0.1]]) {
       const duck = new T.Group();
       sphere(duck, 0.11, 0xf4f1de, 0, 0.27, 0);
@@ -314,20 +372,33 @@ function makeCatBed() {
   const g = new T.Group();
   cylinder(g, 0.27, 0.3, 0.14, 0x8a5a44, 0, 0.07, 0, 16);
   cylinder(g, 0.19, 0.19, 0.08, 0xc9a184, 0, 0, 0.15, 0, 16);
-  // Loafing cat
-  const body = sphere(g, 0.15, 0x2e2a28, 0, 0.24, 0.01);
-  body.scale.set(1.25, 0.72, 0.95);
-  sphere(g, 0.085, 0x2e2a28, -0.16, 0.28, 0.05);
-  const earGeoPositions = [[-0.2, 0.38], [-0.125, 0.38]];
-  for (const [ex, ey] of earGeoPositions) {
-    const ear = new T.Mesh(new T.ConeGeometry(0.028, 0.055, 6), material(0x2e2a28));
-    ear.position.set(ex, ey, 0.05);
+  return g;
+}
+function makeCat() {
+  const g = new T.Group();
+  const fur = 0x2e2a28;
+  // Loaf-capable body (low and wide); legs slide in when standing/walking.
+  const body = sphere(g, 0.16, fur, 0, 0.16, 0);
+  body.scale.set(1.25, 0.62, 0.82);
+  const head = sphere(g, 0.088, fur, 0.155, 0.21, 0);
+  head.scale.set(1, 0.92, 0.9);
+  for (const [ex, ez] of [[0.19, 0.055], [0.19, -0.055]]) {
+    const ear = new T.Mesh(new T.ConeGeometry(0.026, 0.055, 6), material(fur));
+    ear.position.set(ex, 0.285, ez);
     g.add(ear);
   }
-  const tail = new T.Mesh(new T.TorusGeometry(0.115, 0.032, 6, 12, Math.PI * 1.25), material(0x2e2a28));
-  tail.position.set(0.08, 0.21, 0.09);
-  tail.rotation.x = Math.PI / 2.4;
+  const tail = new T.Mesh(new T.TorusGeometry(0.075, 0.024, 6, 10, Math.PI * 1.15), material(fur));
+  tail.position.set(-0.15, 0.16, 0.03);
+  tail.rotation.x = Math.PI / 2.1;
+  tail.rotation.z = 0.5;
   g.add(tail);
+  const legs = [];
+  for (const [lx, lz] of [[0.09, 0.06], [0.09, -0.06], [-0.09, 0.06], [-0.09, -0.06]]) {
+    const leg = cylinder(g, 0.022, 0.022, 0.14, fur, lx, 0.07, lz, 6);
+    legs.push(leg);
+  }
+  g.userData.legs = legs;
+  g.userData.body = body;
   return g;
 }
 function makeCouch() {
@@ -500,6 +571,26 @@ function makeCouch() {
     sprite.scale.set(0.55, 0.55, 1);
     sprite.renderOrder = 15;
     return sprite;
+  }
+  function makeTapMarker() {
+    const g = new T.Group();
+    const ring = new T.Mesh(
+      new T.RingGeometry(0.26, 0.38, 32),
+      new T.MeshBasicMaterial({ color: 0xffd97d, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    g.add(ring);
+    const dot = new T.Mesh(
+      new T.CircleGeometry(0.075, 16),
+      new T.MeshBasicMaterial({ color: 0xffd97d, transparent: true, opacity: 0.9, depthWrite: false })
+    );
+    dot.rotation.x = -Math.PI / 2;
+    dot.position.y = 0.03;
+    g.add(dot);
+    g.userData.ring = ring;
+    g.userData.dot = dot;
+    return g;
   }
   function makeVacuum() {
     const g = new T.Group();
@@ -683,7 +774,7 @@ function makeCouch() {
       else if (o.solid === 'parkBikeRack') obj = makeBikeRack(loc === 'park' ? 'HOME / OFFICE' : 'PARK');
       else if (o.solid === 'parkTree') obj = makeParkTree();
       else if (o.solid === 'parkBench') obj = makeParkBench();
-      else if (o.solid === 'parkPond') obj = makeParkPond();
+      else if (o.solid === 'parkPond') { obj = makeParkPond(); root.userData.water = obj.userData.water; }
       else if (o.solid === 'burgerCounter') obj = makeBurgerCounter();
       else if (o.solid === 'burgerTable') obj = makeBurgerTable();
       else if (o.solid === 'coffee') obj = makeCoffee(true);
@@ -759,6 +850,49 @@ function makeCouch() {
   function placeAt(obj, g, x, y, z) {
     obj.position.set(x - g.w / 2, y, z - g.h / 2);
   }
+  const peers = new Map(); // id -> { obj, target {x,y,yaw}, render {x,y,yaw,bob} }
+  function syncPeers(list) {
+    if (!dynamicRoot) return;
+    const g = activeGrid();
+    const seen = new Set();
+    for (const p of list || []) {
+      seen.add(p.id);
+      let rec = peers.get(p.id);
+      if (!rec) {
+        const label = String(p.name || 'ALLY').split(' ')[0].toUpperCase().slice(0, 16);
+        const obj = makePerson(p.hue == null ? 200 : p.hue, label, false);
+        // Co-op teammates get a subtle ring underfoot so they read as allies
+        const ringGeo = new T.RingGeometry(0.42, 0.55, 24);
+        const ringMat = new T.MeshBasicMaterial({ color: 0x58a6ff, transparent: true, opacity: 0.65, side: T.DoubleSide, depthWrite: false });
+        const ring = new T.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.02;
+        obj.add(ring);
+        rec = { obj, render: { x: p.x, y: p.y, yaw: p.yaw || 0, bob: 0 }, hue: p.hue };
+        peers.set(p.id, rec);
+        dynamicRoot.add(obj);
+      }
+      const r = rec.render;
+      const k = 0.35;
+      if (Math.hypot(p.x - r.x, p.y - r.y) > 6) { r.x = p.x; r.y = p.y; }
+      else { r.x += (p.x - r.x) * k; r.y += (p.y - r.y) * k; }
+      let dyaw = (p.yaw || 0) - r.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      r.yaw += dyaw * k;
+      if (p.moving) r.bob += 0.18;
+      const bob = p.moving ? Math.abs(Math.sin(r.bob)) * 0.05 : 0;
+      placeAt(rec.obj, g, r.x, bob, r.y);
+      rec.obj.rotation.y = r.yaw;
+    }
+    for (const [id, rec] of peers) {
+      if (!seen.has(id)) {
+        dynamicRoot.remove(rec.obj);
+        disposeObject(rec.obj);
+        peers.delete(id);
+      }
+    }
+  }
   function syncDynamic() {
     const needed = new Set();
     const loc = state.location;
@@ -795,6 +929,31 @@ function makeCouch() {
         needed.add(key);
         placeAt(obj, g, w.x, 0, w.y);
       });
+    } else if (loc === 'home' && state.cat) {
+      const c = state.cat;
+      const obj = ensure('cat', makeCat);
+      needed.add('cat');
+      placeAt(obj, g, c.x, 0, c.y);
+      const t = performance.now() / 1000;
+      const napping = c.mode === 'nap';
+      // Face travel direction (or settle facing the room) while napping
+      const targetYaw = Math.atan2(-(c.ty - c.y), c.tx - c.x) + (napping ? 0 : 0);
+      obj.rotation.y = targetYaw;
+      if (napping) {
+        obj.position.y = 0;
+        obj.scale.set(1.15, 0.72, 1.05);
+        obj.position.y = 0.02 + Math.sin(t * 1.6) * 0.008; // slow breathing
+        for (const leg of obj.userData.legs) leg.visible = false;
+      } else {
+        obj.scale.set(1, 1, 1);
+        obj.position.y = Math.abs(Math.sin(t * 9 + c.phase)) * 0.015;
+        let i = 0;
+        for (const leg of obj.userData.legs) {
+          leg.visible = true;
+          leg.rotation.x = Math.sin(t * 9 + c.phase + (i % 2) * Math.PI) * 0.55;
+          i++;
+        }
+      }
     } else if (loc === 'home' && state.vacuum) {
       const v = state.vacuum;
       const obj = ensure('vacuum', makeVacuum);
@@ -807,6 +966,15 @@ function makeCouch() {
       needed.add('lawnMower');
       placeAt(obj, g, m.x, 0, m.y);
       obj.rotation.y = Math.sin(performance.now() / 700) * 0.08;
+    }
+
+    if (loc !== 'commute' && state.tapTarget) {
+      const marker = ensure('tap-target', makeTapMarker);
+      needed.add('tap-target');
+      placeAt(marker, g, state.tapTarget.x, 0, state.tapTarget.y);
+      const pulse = 1 + 0.18 * Math.sin(performance.now() / 150);
+      marker.scale.set(pulse, 1, pulse);
+      marker.userData.ring.material.opacity = 0.65 + 0.3 * Math.sin(performance.now() / 150);
     }
 
     if (loc === 'office') {
@@ -872,6 +1040,11 @@ function makeCouch() {
       const pulse = 0.55 + 0.25 * Math.sin(performance.now() / 240);
       currentStatic.userData.pulse.material.opacity = pulse;
     }
+    if (currentStatic.userData.water) {
+      const u = currentStatic.userData.water.material.uniforms;
+      u.uTime.value = performance.now() / 1000;
+      u.uCamPos.value.copy(camera.position);
+    }
     if (loc === 'commute' && state.commute) {
       const c = state.commute;
       currentStatic.userData.taxi.visible = false;
@@ -934,9 +1107,13 @@ function makeCouch() {
       camera.position.set(eyeX, eyeY, eyeZ);
     }
     camera.rotation.order = 'YXZ';
-    camera.rotation.y = p.yaw || 0;
-    camera.rotation.x = p.pitch || 0;
-    camera.rotation.z = 0;
+    // Micro handheld drift — barely perceptible, keeps frames alive
+    {
+      const ht = performance.now() / 1000;
+      camera.rotation.y = (p.yaw || 0) + Math.sin(ht * 0.55) * 0.0035;
+      camera.rotation.x = (p.pitch || 0) + Math.sin(ht * 0.83 + 1.3) * 0.0028;
+      camera.rotation.z = Math.sin(ht * 0.42 + 0.6) * 0.0022;
+    }
     const targetFov = state.chatZoom > 0.01 ? 62 : (seated ? 68 : 72);
     camera.fov += (targetFov - camera.fov) * fovBlend;
     camera.updateProjectionMatrix();
@@ -985,6 +1162,8 @@ function makeCouch() {
       wrap.insertBefore(canvas, document.getElementById('vignette'));
       renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
       renderer.outputColorSpace = T.SRGBColorSpace;
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFSoftShadowMap;
       scene = new T.Scene();
@@ -999,7 +1178,10 @@ function makeCouch() {
       scene.add(camera);
       fpViewRig = makeFirstPersonRig();
       camera.add(fpViewRig);
-      scene.add(new T.HemisphereLight(0xd8ecff, 0x4a3427, 1.65));
+      scene.add(new T.HemisphereLight(0xcfdcff, 0x3a2a20, 1.45));
+      const fill = new T.DirectionalLight(0x8fb4ff, 0.55);
+      fill.position.set(-7, 9, -6);
+      scene.add(fill);
       const sun = new T.DirectionalLight(0xfff2d9, 2.1);
       sun.position.set(6, 15, 9);
       sun.castShadow = true;
@@ -1044,6 +1226,7 @@ function makeCouch() {
   };
   api.toggle = function toggle() { setEnabled(!enabled); };
   api.setEnabled = setEnabled;
+  api.syncPeers = syncPeers;
   api.invalidate = function invalidate() {
     if (staticRoot) {
       for (const child of [...staticRoot.children]) {
