@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'synergy-survival-v29';
+const CACHE_NAME = 'synergy-survival-v30';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const APP_SHELL = [
   './js/multiplayer.js',
   './js/coop-room.js',
   './js/vendor/peerjs.min.js',
+  './js/vendor/qrcode.js',
+  './js/vendor/qrcode.LICENSE',
   './js/vendor/three.min.js',
   './js/vendor/three.LICENSE.txt',
   './manifest.webmanifest',

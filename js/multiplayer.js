@@ -70,6 +70,34 @@
   function setLobbyStatus(msg) {
     const el = $('coopLobbyStatus'); if (el) el.textContent = msg || '';
   }
+  // Build the URL another device opens to land on the join screen with the
+  // room code prefilled (see handleJoinParam at the bottom).
+  function joinLink(code) {
+    try {
+      const url = new URL(location.href);
+      url.hash = '';
+      url.search = '?join=' + encodeURIComponent(code);
+      return url.toString();
+    } catch (_) {
+      return location.origin + location.pathname + '?join=' + encodeURIComponent(code);
+    }
+  }
+  function renderRoomQr(code) {
+    const wrap = $('coopQrWrap'), box = $('coopQrBox');
+    if (!wrap || !box) return;
+    box.innerHTML = '';
+    if (!code || typeof qrcode !== 'function') { wrap.style.display = 'none'; return; }
+    try {
+      const qr = qrcode(0, 'M'); // auto size, medium error correction
+      qr.addData(joinLink(code));
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      wrap.style.display = 'block';
+    } catch (e) {
+      console.warn('[coop] QR render failed', e);
+      wrap.style.display = 'none';
+    }
+  }
   function showLobby() {
     $('coopSetupView').style.display = 'none';
     const lobby = $('coopLobbyView'); if (lobby) lobby.style.display = 'block';
@@ -334,6 +362,7 @@
     const R = Room();
     $('coopCode').textContent = MP.roomCode;
     setLobbyStatus('Room open — share the code. Works over the internet, no server needed.');
+    renderRoomQr(MP.roomCode);
     handleMessage(R.roomSnapshot(MP.room));
   }
 
@@ -345,6 +374,7 @@
     MP.ws = null; MP.conn = null; MP.peer = null; MP.conns.clear(); MP.room = null; MP.localPlayer = null;
     MP.connected = false; MP.started = false; MP.isHost = false; MP.roomCode = null;
     MP.peers.clear(); MP.myId = null; MP.transport = null;
+    renderRoomQr(null);
     document.body.classList.remove('coop-active');
     updateTeamChip();
   }
@@ -366,10 +396,12 @@
         MP.roomCode = msg.code; MP.myId = msg.id || MP.myId; MP.isHost = true; MP.connected = true;
         showLobby(); setLobbyStatus('Room created. Waiting for colleagues…');
         if ($('coopCode')) $('coopCode').textContent = msg.code;
+        renderRoomQr(msg.code);
         break;
       case 'joined':
         MP.roomCode = msg.code; MP.myId = msg.id || MP.myId; MP.isHost = false; MP.connected = true;
         showLobby(); setLobbyStatus('Joined. Waiting for the host to clock everyone in…');
+        renderRoomQr(null);
         break;
       case 'room':
         applyRoomSnapshot(msg);
@@ -476,6 +508,7 @@
     const readyBtn = $('coopReadyBtn');
     if (readyBtn) readyBtn.style.display = MP.isHost ? 'none' : '';
     const codeEl = $('coopCode'); if (codeEl) codeEl.textContent = room.code || '····';
+    renderRoomQr(MP.isHost ? room.code : null);
   }
 
   /* ─────────── presence sync / interpolation ─────────── */
@@ -747,6 +780,19 @@
     endGame: (kind) => { MP.started = false; document.body.classList.remove('coop-active'); if (typeof window.endRun === 'function') window.endRun(kind || 'win'); },
   };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireUi);
-  else wireUi();
+  // If the page was opened from a room-invite link (?join=CODE), jump straight
+  // to the join screen with the code prefilled so scanning the QR just works.
+  function handleJoinParam() {
+    let code = '';
+    try { code = (new URLSearchParams(location.search).get('join') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); } catch (_) { return; }
+    if (code.length !== 4) return;
+    showSetup();
+    const input = $('coopJoinCode');
+    if (input) { input.value = code; }
+    setStatus('Room code filled in — tap JOIN ROOM.', 'info');
+    const joinBtn = $('coopJoinBtn'); if (joinBtn && joinBtn.focus) joinBtn.focus();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { wireUi(); handleJoinParam(); });
+  else { wireUi(); handleJoinParam(); }
 })();

@@ -473,6 +473,10 @@
   #coopCode { font-family:'Archivo Black'; font-size:38px; letter-spacing:.3em; color:#ffd97d; text-align:center;
     background:#0d1117; border:1px dashed #30363d; border-radius:12px; padding:10px 6px 10px 16px; margin:8px 0 4px; user-select:all; }
   #coopCopyHint { text-align:center; font-size:11px; color:#8b949e; margin-bottom:10px; }
+  #coopQrWrap { text-align:center; margin:2px 0 10px; display:none; }
+  #coopQrBox { display:inline-block; background:#fff; padding:8px; border-radius:10px; line-height:0; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  #coopQrBox svg { width:148px; height:148px; }
+  #coopQrHint { font-size:11px; color:#8b949e; margin-top:6px; }
   #coopRoster { list-style:none; margin:0 0 12px; padding:0; display:flex; flex-direction:column; gap:6px; }
   #coopRoster li { display:flex; align-items:center; gap:10px; background:#0d1117; border:1px solid #21262d; border-radius:10px; padding:8px 12px; font-size:13px; }
   #coopRoster .dot { width:12px; height:12px; border-radius:50%; flex:0 0 auto; box-shadow:0 0 6px currentColor; }
@@ -602,6 +606,10 @@
       <div class="coop-sub">Share the room code. The shift starts when the host clocks everyone in.</div>
       <div id="coopCode">····</div>
       <div id="coopCopyHint">tap code to copy</div>
+      <div id="coopQrWrap">
+        <div id="coopQrBox" role="img" aria-label="QR code to join this room"></div>
+        <div id="coopQrHint">scan to join on another device</div>
+      </div>
       <ul id="coopRoster"></ul>
       <div class="coop-row">
         <button class="coop-btn" id="coopStartBtn">CLOCK IN TOGETHER ▸</button>
@@ -683,6 +691,7 @@
 <script src="js/game.js"></script>
 <script src="js/coop-room.js"></script>
 <script src="js/vendor/peerjs.min.js"></script>
+<script src="js/vendor/qrcode.js"></script>
 <script src="js/multiplayer.js"></script>
 <script src="js/game3d.js"></script>
 </body>
